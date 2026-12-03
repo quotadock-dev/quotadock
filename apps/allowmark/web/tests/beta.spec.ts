@@ -48,10 +48,15 @@ test.describe('real HTTPS disposable web beta', () => {
     expect(config.ok()).toBe(true); const catalog = await config.json();
     expect(catalog).toMatchObject({ enabled: true, legalReady: true, custodyReady: true });
     expect(catalog.providers.some((p: { id: string }) => p.id === 'openrouter')).toBe(true);
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
     await capture('login-320');
-    await page.getByRole('link', { name: 'Create account', exact: true }).click();
-    await capture('signup-320');
+    await page.getByRole('link', { name: 'Signup information', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'You can’t create a new account yet', exact: true })).toBeVisible();
+    await expect(page.locator('main input, main form')).toHaveCount(0);
+    await capture('signup-closed-320');
+    // Consumer registration is closed regardless of config. Exercise the unchanged
+    // server/signup/code contract through the existing API-account presentation.
+    await page.goto(`${origin}/api-account?mode=register`);
     await page.getByLabel('Username', { exact: true }).fill(username); await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByLabel('Confirm password', { exact: true }).fill(password);
     await page.getByRole('checkbox', { name: 'I have read and accept the Terms.', exact: true }).check();
@@ -68,6 +73,7 @@ test.describe('real HTTPS disposable web beta', () => {
     await expect(page.getByRole('heading', { name: 'Security settings', exact: true })).toHaveCount(0);
     const recoveryCode = await page.locator('[aria-labelledby="recovery-title"] code').first().textContent(); expect(recoveryCode).toBeTruthy();
     await page.getByRole('button', { name: 'I have saved these codes' }).click();
+    await page.goto(`${origin}/app`);
     await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
     await expect(page.locator('.account-connections, #add-connection, .billing-panel')).toHaveCount(0);
     await capture('empty-consumer-320');
@@ -218,7 +224,7 @@ test.describe('real HTTPS disposable web beta', () => {
     expect(outgoing.join('\n')).not.toContain('private-paste'); expect(outgoing.join('\n')).not.toContain('/synthetic/not-for-server');
     await capture('actual-claude-codex-gauges-320');
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
     expect((await context.request.get(`${origin}/v2/web/usage`)).status()).toBe(401);
     await page.getByLabel('Username', { exact: true }).fill(username); await page.getByLabel('Password', { exact: true }).fill(password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -350,6 +356,49 @@ test.describe('real HTTPS disposable web beta', () => {
     expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'quotadock.language'))).toEqual([]);
     expect(await page.evaluate(() => Object.keys(sessionStorage))).toEqual([]);
   });
+  test('V2 two-step consumer recovery changes the real password without automatic sign-in', async ({ page, context, browserName }) => {
+    test.setTimeout(90000);
+    if (!origin || new URL(origin).protocol !== 'https:' || new URL(origin).hostname !== 'localhost') throw new Error('Only disposable localhost HTTPS is allowed');
+    expect((await context.request.post('/_fixture/admin-tick', { data: { milliseconds: 61000 } })).ok()).toBe(true);
+    const config = await (await context.request.get('/v2/web/config')).json();
+    const username = `reset_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+    const password = 'Synthetic-reset-before!73', replacement = 'Synthetic-reset-after!94';
+    const registered = await context.request.post('/v2/web/auth/register', { headers: { Origin: origin }, data: { username, password, termsVersion: config.termsVersion, termsAccepted: true, adultConfirmed: true, quotaStorage: true, collectorProcessing: true } });
+    expect(registered.status()).toBe(200);
+    const code = (await registered.json()).recoveryCodes[0]; expect(typeof code).toBe('string');
+    expect((await context.request.post('/v2/web/auth/logout', { headers: { Origin: origin }, data: {} })).status()).toBe(204);
+    const authWrites: string[] = [];
+    page.on('request', request => { if (request.method() === 'POST' && new URL(request.url()).pathname.startsWith('/v2/web/auth/')) authWrites.push(new URL(request.url()).pathname); });
+    await page.setViewportSize({ width: 390, height: 844 }); await page.goto('/app?mode=recover');
+    await page.getByLabel('Username', { exact: true }).fill(username);
+    await page.getByLabel('Password recovery code', { exact: true }).fill(code);
+    await page.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Create a new password', exact: true })).toBeFocused();
+    expect(authWrites).toEqual([]);
+    if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-real-recovery-step2-390.png`, fullPage: true });
+    await page.getByLabel('New password', { exact: true }).fill(replacement);
+    await page.getByLabel('Confirm password', { exact: true }).fill(replacement);
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Your password has been changed', exact: true })).toBeFocused();
+    await expect(page.locator('.t-sub')).toContainText('You aren’t signed in automatically.');
+    expect(authWrites).toEqual(['/v2/web/auth/recover']);
+    expect((await context.request.get('/v2/web/session')).status()).toBe(401);
+    expect((await context.request.get('/v2/web/usage')).status()).toBe(401);
+    if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-real-recovery-complete-390.png`, fullPage: true });
+    await page.getByRole('link', { name: 'Sign in with your new password', exact: true }).click();
+    await page.getByLabel('Username', { exact: true }).fill(username);
+    await page.getByLabel('Password', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Check your username or password.');
+    expect((await context.request.get('/v2/web/session')).status()).toBe(401);
+    await page.getByLabel('Username', { exact: true }).fill(username);
+    await page.getByLabel('Password', { exact: true }).fill(replacement);
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
+    expect((await (await context.request.get('/v2/web/session')).json()).user.username).toBe(username);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
+  });
   test('closed-custody account can enroll, recover, regenerate and disable MFA through the real web UI', async ({ page, context, browserName }) => {
     test.setTimeout(180000);
     if (!origin || new URL(origin).protocol !== 'https:' || new URL(origin).hostname !== 'localhost') throw new Error('Only disposable localhost HTTPS is allowed');
@@ -387,12 +436,14 @@ test.describe('real HTTPS disposable web beta', () => {
     await tick();
     expect((await context.request.post('/_fixture/terms', { data: { termsVersion: 'beta-test-v1', custodyReady: false } })).ok()).toBe(true);
     try {
-      await page.goto('/app?mode=register');
+      // Keep consumer signup closed; bootstrap through the unchanged API account UI.
+      await page.goto('/api-account?mode=register');
       await page.getByLabel('Username', { exact: true }).fill(username); await page.getByLabel('Password', { exact: true }).fill(password); await page.getByLabel('Confirm password', { exact: true }).fill(password);
       for (const label of ['I have read and accept the Terms.', 'I confirm that I am at least 19 years old.', 'I consent to storing the manual usage reports I submit on the server.', 'I consent to sanitizing and processing my submitted reports for display, not automatic collection.']) await page.getByRole('checkbox', { name: label, exact: true }).check();
       await page.getByRole('button', { name: 'Create account', exact: true }).click();
       const oldPasswordRecovery = await page.locator('[aria-labelledby="recovery-title"] code').first().textContent();
       await page.getByRole('button', { name: 'I have saved these codes', exact: true }).click();
+      await page.goto('/app');
       await expect(page.getByLabel('API key', { exact: true })).toHaveCount(0); await expect(page.getByText('MFA is not enabled.', { exact: true })).toBeVisible();
       await reauth();
       await page.getByText('Regenerate password recovery codes', { exact: true }).click();

@@ -65,5 +65,5 @@ export function useLanguage(defaultPreference: Preference = 'system') {
   </details>
     <p id="language-save-status" role={saveFailed ? 'status' : undefined} aria-live="polite" className="small">{saveFailed ? language === 'ko' ? '언어 설정을 저장하지 못했습니다. 새로고침하면 선택이 유지되지 않을 수 있습니다.' : 'Could not save your language. Your choice may reset on reload.' : ''}</p>
   </div>;
-  return { language, control };
+  return { language, control, choose, saveFailed };
 }

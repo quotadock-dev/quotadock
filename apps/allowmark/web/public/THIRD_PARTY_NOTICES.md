@@ -17,5 +17,12 @@ license are preserved in fonts/LICENSE. Font SHA-256:
 The complete font is retained rather than restricting user text to a small
 Hangul subset. No font CDN or third-party font request is needed at runtime.
 
+Noto Sans KR variable is self-hosted unmodified from Google Fonts:
+https://github.com/google/fonts/tree/main/ofl/notosanskr.
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name
+Source. Licensed under SIL Open Font License 1.1; the full original notice
+and license are preserved in fonts/NotoSansKR-OFL.txt. No remote font request
+is made by the V2 introduction or authentication pages.
+
 Trademarks remain owned by their respective owners. The MIT software license
 does not confer trademark rights or imply endorsement.

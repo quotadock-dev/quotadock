@@ -44,14 +44,22 @@ test.describe('real HTTPS Claude CLI beta', () => {
       });
       await page.setViewportSize({ width: 320, height: 1000 });
       await page.goto(`${origin}/app?mode=register`);
-      await page.getByLabel('Username', { exact: true }).fill(username);
-      await page.getByLabel('Password', { exact: true }).fill(password);
-      await page.getByLabel('Confirm password', { exact: true }).fill(password);
-      for (const name of ['I have read and accept the Terms.', 'I confirm that I am at least 19 years old.', 'I consent to storing the manual usage reports I submit on the server.', 'I consent to sanitizing and processing my submitted reports for display, not automatic collection.']) await page.getByRole('checkbox', { name, exact: true }).check();
-      await page.getByRole('button', { name: 'Create account', exact: true }).click();
-      await page.getByRole('button', { name: 'I have saved these codes', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'You can’t create a new account yet', exact: true })).toBeVisible();
+      await expect(page.locator('main input, main form')).toHaveCount(0);
+      // Closed consumer signup is not a fixture-creation UI. Bootstrap this
+      // disposable account with the unchanged real server contract, not a mock
+      // success or an API-workspace visit that would weaken isolation assertions.
       const config = await (await context.request.get(`${origin}/v2/web/config`)).json();
+      const registration = await context.request.post(`${origin}/v2/web/auth/register`, { headers: { Origin: origin }, data: {
+        username, password, termsVersion: config.termsVersion,
+        termsAccepted: true, adultConfirmed: true, quotaStorage: true, collectorProcessing: true,
+      } });
+      expect(registration.status()).toBe(200);
+      const registered = await registration.json();
+      expect(Array.isArray(registered.recoveryCodes)).toBe(true);
+      expect(registered.recoveryCodes.length).toBeGreaterThan(0);
+      await page.goto(`${origin}/app`);
+      await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
       expect(config.cliReady).toBe(true);
       initialConfig = config;
       for (const invalid of [{ cliReady: 'false' }, { cliUser: 'not-a-synthetic-user', staleConsent: true }, { cliUser: username, staleConsent: 'true' }]) {

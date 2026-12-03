@@ -7,6 +7,8 @@ async function waitForFonts(page: Page) {
   await page.evaluate(async () => { await document.fonts.ready; });
 }
 
+const introductionTextBlocks = '.hero-copy h1, .hero-copy .lead, .cta-note, .cta-row a, .caption, .ai-name, .ai-plan, .meter-top span, .meter-foot span, .ai-foot, .sec-head h2, .sec-head p, .state-row .v, .state-row .lvl, .state-row .stale, .state-row .desc, .steps h3, .steps p, .plan-name, .price, .plan li span, .plan li b, .plan .btn, .plan-note, .closing a, .faq dt, .faq dd, .footer-links a, .lang button, .footer .small';
+
 async function expectTextFits(page: Page, selector: string) {
   // Inspect rendered text fragments, not just document width: overflow:hidden and
   // fixed-height boxes can hide a bad wrap without creating a page scrollbar.
@@ -36,7 +38,7 @@ async function boardAccount(page: Page, reports: () => UsageReport[]) {
 }
 
 for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) for (const fontUnavailable of [false, true]) test(`local webfont ${fontUnavailable ? 'failure fallback' : 'loaded'} ${language} ${width}`, async ({ page, browserName }) => {
-  const fontPath = '/fonts/PretendardVariable-1.3.9.woff2';
+  const fontPath = '/fonts/NotoSansKR-variable.ttf';
   const requests: string[] = [], blocked: string[] = [];
   page.on('request', request => requests.push(request.url()));
   await page.setViewportSize({ width, height: 1000 });
@@ -51,13 +53,13 @@ for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) f
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', language);
   const heading = page.getByRole('heading', { level: 1 });
-  await expect(heading).toHaveText(language === 'ko' ? 'Claude Code와 Codex,얼마나 더 쓸 수 있을까?' : 'Claude Code and Codex.How much can you still use?');
+  await expect(heading).toHaveText(language === 'ko' ? 'AI 사용량을한곳에서' : 'AI usage.All together.');
   // document load/preload may finish before React renders text. Exercise the
   // registered face explicitly before observing its decoding/failure state.
-  const decoded = await page.evaluate(() => document.fonts.load('400 16px "Pretendard Variable"', '한글 Allowmark 123').then(faces => faces.length > 0, () => false));
+  const decoded = await page.evaluate(() => document.fonts.load('400 16px "Noto Sans KR"', '한글 Allowmark 123').then(faces => faces.length > 0, () => false));
   await waitForFonts(page);
   const faces = await page.evaluate(() => [...document.fonts]
-    .filter(face => face.family.replace(/["']/g, '') === 'Pretendard Variable')
+    .filter(face => face.family.replace(/["']/g, '') === 'Noto Sans KR')
     .map(face => face.status));
   if (fontUnavailable) {
     expect(blocked).toContain(fontPath);
@@ -67,21 +69,23 @@ for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) f
   } else {
     const fontResponse = await response!;
     expect(fontResponse.status()).toBe(200);
-    expect((await fontResponse.body()).subarray(0, 4).toString()).toBe('wOF2'); // Not an HTML SPA fallback.
+    expect([...((await fontResponse.body()).subarray(0, 4))]).toEqual([0, 1, 0, 0]); // TrueType signature, not an HTML SPA fallback.
     expect(decoded).toBe(true);
     expect(faces).toContain('loaded'); // A URL or computed font-family alone does not prove decoding.
-    const families = await page.locator('h1, .landing-lead, .landing-steps h3').evaluateAll(elements =>
+    const families = await page.locator('h1, .hero-copy .lead, .steps h3').evaluateAll(elements =>
       elements.map(element => getComputedStyle(element).fontFamily.split(',')[0].trim().replace(/["']/g, '')));
-    expect(families.every(family => family === 'Pretendard Variable')).toBe(true);
+    expect(families).toHaveLength(5);
+    expect(families.every(family => family === 'Noto Sans KR')).toBe(true);
+    expect(await page.locator('.v2 p').evaluateAll(elements => elements.every(element => getComputedStyle(element).fontFamily.split(',')[0].trim().replace(/["']/g, '') === 'Noto Sans KR'))).toBe(true);
   }
   await expect(heading).toBeVisible();
-  await expect(page.locator('.landing-lead')).toContainText(language === 'ko' ? '사용량 보고서를 직접 가져오면' : 'Manually import usage reports');
-  await expect(page.locator('.landing-freshness')).toHaveText(language === 'ko' ? '보고서를 가져온 시점의 값이에요.' : 'These are snapshots from the time you import.');
-  const textBlocks = '.landing-opening h1, .landing-lead, .landing-freshness, .landing-actions a, .landing-admission, .landing-features h2, .landing-steps h3, .landing-steps p, .landing-example figcaption, .landing-example-provider h2, .landing-example-window p, .landing-example-reading';
-  await expectTextFits(page, textBlocks);
+  await expect(page.locator('.hero-copy .lead')).toHaveText(language === 'ko' ? 'Claude Code와 Codex에서 내보낸 사용량 보고서로 5시간·7일 한도를 한눈에 비교하세요.' : 'Compare the 5-hour and 7-day limits in usage reports exported from Claude Code and Codex.');
+  await expect(page.locator('.cta-note')).toContainText(language === 'ko' ? '보고서는 직접 가져오며 자동으로 갱신되지 않습니다.' : 'Reports are imported manually and do not update automatically.');
+  await expect(page.locator('#demo .caption')).toHaveText(language === 'ko' ? '예시 값입니다. 실제 계정 값이 아닙니다.' : 'Example values, not readings from a real account.');
+  await expectTextFits(page, introductionTextBlocks);
   if (width === 320) {
     // Supporting copy must wrap, not be truncated or forced onto one line.
-    const lines = await page.locator('.landing-lead').evaluate(element => {
+    const lines = await page.locator('.hero-copy .lead').evaluate(element => {
       const range = document.createRange(); range.selectNodeContents(element);
       return new Set([...range.getClientRects()].filter(rect => rect.width > 0).map(rect => Math.round(rect.top))).size;
     });
@@ -91,14 +95,14 @@ for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) f
   // One narrow representative per language, without another full-page capture.
   if (!fontUnavailable && width === 320) {
     await page.evaluate(() => {
-      const original = [...document.querySelectorAll<HTMLElement>('.landing-opening, .landing-opening *')].map(element => ({ element, size: parseFloat(getComputedStyle(element).fontSize) }));
+      const original = [...document.querySelectorAll<HTMLElement>('.hero-copy, .hero-copy *')].map(element => ({ element, size: parseFloat(getComputedStyle(element).fontSize) }));
       for (const { element, size } of original) element.style.fontSize = `${size * 2}px`;
     });
     await waitForFonts(page);
-    await expectTextFits(page, '.landing-opening h1, .landing-lead, .landing-freshness, .landing-actions a');
+    await expectTextFits(page, '.hero-copy h1, .hero-copy .lead, .cta-note, .cta-row a');
     if (language === 'ko') {
       // Explanatory sentences must not strand punctuation at large text sizes.
-      const punctuationSharesLine = await page.locator('.landing-opening').evaluate(element => {
+      const punctuationSharesLine = await page.locator('.hero-copy').evaluate(element => {
         const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
         const results: boolean[] = [];
         while (walker.nextNode()) {
@@ -119,11 +123,11 @@ for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) f
   }
   await page.getByRole('link', { name: language === 'ko' ? '사용량 예시 보기' : 'View usage example', exact: true }).focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#example$/);
-  await expect(page.locator('#example')).toBeInViewport();
-  await expect(page.locator('#example')).toBeFocused();
-  await expect(page.locator('#features')).toContainText(language === 'ko' ? '최신 값이 필요하면 다시 가져옵니다.' : 'Import again when you need a newer reading.');
-  await expect(page.locator('#features').getByRole('listitem')).toHaveCount(3);
+  await expect(page).toHaveURL(/#demo$/);
+  await expect(page.locator('#demo')).toBeInViewport();
+  await expect(page.locator('#demo')).toBeFocused();
+  await expect(page.locator('#refresh-policy')).toHaveText(language === 'ko' ? '아니요. 가져온 보고서 기준 값만 보여줍니다. 새 값을 보려면 보고서를 다시 가져오세요.' : 'No. These are imported snapshots. Import another report to see newer readings.');
+  await expect(page.locator('#how .steps').getByRole('listitem')).toHaveCount(3);
   // Stronger than a provider denylist: no font stylesheet, font, or other request
   // may leave this origin, even when the local font fails.
   expect(requests.every(url => new URL(url).origin === new URL(page.url()).origin)).toBe(true);
@@ -132,46 +136,78 @@ for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) f
 for (const width of [320, 390, 1440]) test(`service introduction with labeled synthetic usage and truthful navigation ${width}`, async ({ page, browserName }) => {
   const requests: string[] = [], errors: string[] = [];
   page.on('request', r => requests.push(r.url())); page.on('pageerror', e => errors.push(e.message));
-  await page.setViewportSize({ width, height: 1000 }); await page.goto('/');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Claude Code와 Codex,얼마나 더 쓸 수 있을까?');
-  await expect(page.locator('.landing-lead')).toContainText('사용량 보고서를 직접 가져오면');
-  await expect(page.locator('.landing-freshness')).toHaveText('보고서를 가져온 시점의 값이에요.');
-  const example = page.getByRole('figure', { name: '사용량 예시', exact: true });
+  await page.setViewportSize({ width, height: 1000 }); await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('AI 사용량을한곳에서');
+  await expect(page.locator('.hero-copy .lead')).toHaveText('Claude Code와 Codex에서 내보낸 사용량 보고서로 5시간·7일 한도를 한눈에 비교하세요.');
+  await expect(page.locator('.cta-note')).toContainText('보고서는 직접 가져오며 자동으로 갱신되지 않습니다.');
+  const example = page.getByRole('group', { name: '사용량 예시', exact: true });
   await expect(example).toHaveCount(1);
-  await expect(example).toHaveAccessibleDescription('화면 예시 · 가상 수치');
+  await expect(example.locator('.caption')).toHaveText('예시 값입니다. 실제 계정 값이 아닙니다.');
   await expect(example.getByRole('article')).toHaveCount(2);
-  await expect(example.getByRole('meter')).toHaveCount(4);
-  for (const [provider, values] of [['Claude Code', [72, 91]], ['Codex', [84, 24]]] as const) {
+  await expect(example.getByRole('img')).toHaveCount(4);
+  for (const [provider, values, plan, time] of [['Claude Code', [72, 91], '요금제 미확인', '12월 3일 09:12'], ['Codex', [84, 24], 'Plus', '12월 3일 09:15']] as const) {
     const card = example.getByRole('article', { name: provider, exact: true });
-    expect(await card.getByRole('meter').evaluateAll(nodes => nodes.map(node => (node as HTMLMeterElement).value))).toEqual([...values]);
-    await expect(card.getByRole('meter').first()).toHaveAccessibleName(`${provider} 5시간 한도`);
-    await expect(card.getByRole('meter').last()).toHaveAccessibleName(`${provider} 7일 한도`);
+    await expect(card.locator('.pct-n')).toHaveText(values.map(value => `${value}%`));
+    await expect(card.locator('.ai-plan')).toHaveText(plan);
+    await expect(card.locator('.ai-foot')).toHaveText(`보고서 기준 ${time}`);
+    await expect(card.locator('.ai-foot b')).toHaveCSS('font-variant-numeric', /\btabular-nums\b/);
+    for (const [index, value] of values.entries()) {
+      const gauge = card.getByRole('img').nth(index);
+      await expect(gauge).toHaveAccessibleName(`${index === 0 ? '5시간' : '7일'} ${value}% 남음, ${value >= 50 ? '잔량 여유' : '잔량 주의'}`);
+      expect(await gauge.locator('span').evaluate(element => (element as HTMLElement).style.width)).toBe(`${value}%`);
+    }
+    await expect(card.locator('.meter-foot span:last-child')).toHaveText(['리셋 시각 미확인', '리셋 시각 미확인']);
   }
-  await expect(example.getByRole('meter', { name: 'Codex 7일 한도', exact: true })).toHaveAttribute('aria-valuetext', '24% 남음 · 주의 · 가상 수치');
-  await expect(example.getByText('주의', { exact: true })).toBeVisible();
+  await expect(example.getByText('잔량 주의', { exact: true })).toBeVisible();
   await expect(page.getByRole('slider')).toHaveCount(0);
-  await expect(page.locator('.pricing, #plans, .product-preview')).toHaveCount(0);
-  await expect(page.locator('main')).not.toContainText(/Gemini|Grok|요금제 미확인|리셋:|Max 요금제/);
-  await expect(page.locator('.landing-admission')).toHaveText('신규 가입 준비 중');
-  await expect(page.locator('#features h3')).toHaveText(['보고서 만들기', '가져오기', '남은 한도 확인']);
-  await expect(page.locator('.landing-primary')).toHaveText('사용량 예시 보기');
-  await expect(page.locator('.landing-primary')).toHaveAttribute('href', '#example');
-  await expect(page.locator('.landing-login')).toHaveText('로그인');
+  await expect(page.locator('.product-preview')).toHaveCount(0);
+  await expect(page.locator('main')).not.toContainText(/Gemini|Grok|리셋:|Max 요금제/);
+  await expect(page.locator('#how h3')).toHaveText(['보고서 만들기', '가져오기', '잔량 비교하기']);
+  await expect(page.locator('#how')).toContainText('AI 서비스 비밀번호와 쿠키는 웹으로 보내지 않습니다.');
+  await expect(page.locator('#pricing .plan')).toHaveCount(3);
+  await expect(page.locator('#pricing .price')).toHaveText(['₩0/ 월', '₩2,990/ 월', '₩5,990/ 월']);
+  await expect(page.locator('#pricing .plan-badge')).toHaveText(['기존 계정 이용 가능', '출시 예정', '출시 예정']);
+  await expect(page.locator('#pricing .sec-head')).toContainText('유료 요금제는 출시 전이며 여기서는 결제를 받지 않습니다. 신규 가입은 준비 중입니다.');
+  await expect(page.locator('#pricing .plan-note')).toContainText('API 연결과 자동 수집기는 여기서 아직 제공하지 않습니다.');
+  await expect(page.locator('#pricing').getByRole('button')).toHaveCount(0);
+  await expect(page.locator('#pricing').getByRole('link')).toHaveCount(1);
+  await expect(page.locator('#pricing').getByRole('link')).toHaveAttribute('href', '/app');
+  await expect(page.locator('.cta-row .btn-primary')).toHaveText('사용량 예시 보기');
+  await expect(page.locator('.cta-row .btn-primary')).toHaveAttribute('href', '#demo');
+  await expect(page.locator('.cta-row .btn-secondary')).toHaveText('로그인');
+  await expect(page.locator('.cta-row .btn-secondary')).toHaveAttribute('href', '/app');
+  await waitForFonts(page);
+  await expectTextFits(page, introductionTextBlocks);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   if (process.env.CAPTURE_WEB) {
-    await waitForFonts(page);
     await page.screenshot({ path: `.amp/in/artifacts/introduction-${browserName}-main-ko-${width}.png`, fullPage: true });
-    await page.locator('.language-trigger').click();
-    await page.screenshot({ path: `.amp/in/artifacts/introduction-${browserName}-menu-ko-${width}.png` });
-    await page.keyboard.press('Escape');
+    await page.locator('.lang').screenshot({ path: `.amp/in/artifacts/introduction-${browserName}-language-ko-${width}.png` });
   }
-  await page.getByRole('link', { name: '사용량 예시 보기', exact: true }).click(); await expect(page).toHaveURL(/#example$/);
+  await page.getByRole('link', { name: '사용량 예시 보기', exact: true }).click(); await expect(page).toHaveURL(/#demo$/);
   await expect(example).toBeInViewport();
+  // Mobile cards may extend below the first viewport; inspect each after scrolling.
+  for (const card of await example.getByRole('article').all()) {
+    await card.scrollIntoViewIfNeeded();
+    await expect(card).toBeInViewport();
+  }
+  await example.locator('.caption').scrollIntoViewIfNeeded();
+  await expect(example.locator('.caption')).toBeVisible();
   expect(requests.every(url => new URL(url).origin === new URL(page.url()).origin && !/\/v[12]\//.test(url))).toBe(true);
   expect(errors).toEqual([]);
   await page.route('**/v2/web/config', route => route.fulfill({ json: { enabled: false, legalReady: false, custodyReady: false, termsVersion: '', providers: [] } }));
-  await page.getByRole('link', { name: '로그인', exact: true }).click(); await expect(page).toHaveURL(/\/app$/); await page.reload();
+  await page.locator('.cta-row').getByRole('link', { name: '로그인', exact: true }).click(); await expect(page).toHaveURL(/\/app$/); await page.reload();
   await expect(page.getByText('웹 계정이 활성화되지 않았습니다.')).toBeVisible();
+  // Keep the disabled-account gate above, then verify the real anonymous login
+  // entry with disposable API responses, not a landing-page imitation form.
+  await page.route('**/v2/web/config', route => route.fulfill({ json: { enabled: true, legalReady: true, custodyReady: false, termsVersion: 'test-v1', providers: [] } }));
+  await page.route('**/v2/web/session', route => route.fulfill({ status: 401, json: { error: 'unauthorized' } }));
+  await page.goto('/');
+  await page.locator('.cta-row').getByRole('link', { name: '로그인', exact: true }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByLabel('사용자 이름', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('비밀번호', { exact: true })).toHaveAttribute('type', 'password');
+  await expect(page.getByRole('button', { name: '로그인', exact: true })).toBeEnabled();
+  expect(errors).toEqual([]);
 });
 
 for (const language of ['en', 'ko'] as const) for (const width of [320, 1440]) test(`independent quota color and text boundaries ${language} ${width}`, async ({ page, browserName }) => {
@@ -276,6 +312,7 @@ for (const width of [320, 768, 1440]) test(`service introduction whole-page text
     const original = [...document.querySelectorAll<HTMLElement>('body, body *')].map(element => ({ element, size: parseFloat(getComputedStyle(element).fontSize) }));
     for (const { element, size } of original) element.style.fontSize = `${size * 2}px`;
   });
+  await expectTextFits(page, introductionTextBlocks);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   if (process.env.CAPTURE_WEB) await page.screenshot({ path: `.amp/in/artifacts/introduction-${browserName}-double-text-${width}.png`, fullPage: true });
 });
@@ -284,8 +321,19 @@ for (const width of [320, 1440]) test(`navigation keyboard order ${width}`, asyn
   await page.setViewportSize({ width, height: 1000 }); await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   await page.keyboard.press('Tab'); await expect(page.getByRole('link', { name: '본문으로 건너뛰기' })).toBeFocused();
-  const targets = page.locator('header a, header summary');
-  for (const target of await targets.all()) { await page.keyboard.press('Tab'); await expect(target).toBeFocused(); expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44); }
+  // The V2 mobile header hides in-page navigation at 420px. Hidden links must
+  // not become expected Tab stops; continue through the visible hero actions.
+  const targets = page.locator('header a:visible, .cta-row a:visible');
+  await expect(targets).toHaveText(width === 320
+    ? ['Allowmark', '로그인', '사용량 예시 보기', '로그인']
+    : ['Allowmark', '사용량 예시', '가져오는 방법', '요금제', '로그인', '사용량 예시 보기', '로그인']);
+  for (const target of await targets.all()) {
+    await page.keyboard.press('Tab');
+    await expect(target).toBeFocused();
+    const box = (await target.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+  }
   // A same-URL navigation may retain the focused header control. Start a new document.
   await page.goto('about:blank'); await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

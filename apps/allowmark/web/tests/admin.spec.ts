@@ -62,7 +62,7 @@ test('admin defaults to Korean without valid storage and preserves explicit Engl
   await page.evaluate(() => localStorage.removeItem('quotadock.language'));
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.locator('.language-menu button[aria-label="English"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.lang').getByRole('button', { name: 'English', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await page.evaluate(() => localStorage.getItem('quotadock.language'))).toBeNull();
   await page.goto('/admin');
   await expect(page.getByRole('heading', { name: '운영 현황', exact: true })).toBeVisible();

@@ -266,3 +266,23 @@
   .account-page .import-providers button[aria-pressed="true"] { border: 2px solid Highlight; }
   .account-page .import-steps [aria-current="step"] { border-color: Highlight; }
 }
+
+/* Consumer entry only. Reference t-* rules are supplied by DesignV2.css;
+   never apply these adjustments to API accounts, security, or public notices. */
+.v2.auth { background: #FFFFFF; min-height: 100svh; display: flex; flex-direction: column; }
+.v2.auth .auth-language { margin-left: auto; }
+.v2.auth .auth-status:empty { display: none; }
+.v2.auth .auth-status { color: var(--muted); font-size: 14px; }
+.v2.auth .t-cta .t-alert { margin: 0 0 8px; }
+.v2.auth .t-input { width: 100%; border-radius: 0; box-shadow: none; }
+.v2.auth .t-input:focus-visible { outline: none; }
+.v2.auth .t-back:disabled { cursor: progress; opacity: .55; }
+.v2.auth .t-eye { min-width: 44px; }
+@media (max-width: 600px) {
+  .v2.auth .t-main { padding: 20px 20px 0; align-items: stretch; }
+  .v2.auth .t-col { max-width: none; flex: 1 1 auto; }
+  .v2.auth .t-title { font-size: 24px; }
+  .v2.auth .t-fields { margin-top: 32px; }
+  .v2.auth .t-cta { margin-top: auto; position: sticky; bottom: 0; background: #FFFFFF; padding: 24px 0 calc(20px + env(safe-area-inset-bottom, 0px)); }
+  .v2.auth .t-links { margin-top: 0; padding-bottom: 0; }
+}

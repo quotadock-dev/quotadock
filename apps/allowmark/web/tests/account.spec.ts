@@ -28,7 +28,9 @@ async function acceptManualPolicy(page: Page) {
   await page.getByRole('checkbox', { name: 'I consent to storing the manual usage reports I submit on the server.', exact: true }).check();
   await page.getByRole('checkbox', { name: 'I consent to sanitizing and processing my submitted reports for display, not automatic collection.', exact: true }).check();
 }
-for (const path of ['/account', '/app', '/api-account']) for (const [query, heading, autocomplete] of [
+// API-account keeps its existing presentation and registration contract.
+// Consumer V2 entry and closed signup are covered separately below.
+for (const path of ['/api-account']) for (const [query, heading, autocomplete] of [
   ['', 'Sign in', 'current-password'],
   ['?mode=register', 'Create account', 'new-password'],
   ['?mode=recover', 'Reset password', 'new-password'],
@@ -46,7 +48,7 @@ for (const path of ['/account', '/app', '/api-account']) for (const [query, head
   await selectLanguage(page, 'en');
   await expect(page.locator('header').getByRole('link', { name: 'Account & security', exact: true })).toHaveCount(0);
 });
-for (const path of ['/account', '/app', '/api-account']) for (const locale of ['en', 'ko'] as const) for (const gate of ['legalReady', 'termsVersion'] as const) test(`${path} closed registration direct URL offers exactly example and existing login/${locale}/${gate}`, async ({ page }) => {
+for (const path of ['/api-account']) for (const locale of ['en', 'ko'] as const) for (const gate of ['legalReady', 'termsVersion'] as const) test(`${path} closed registration direct URL offers exactly example and existing login/${locale}/${gate}`, async ({ page }) => {
   await setup(page);
   const writes: string[] = [];
   page.on('request', request => { if (request.url().includes('/v2/web/') && request.method() !== 'GET') writes.push(new URL(request.url()).pathname); });
@@ -72,7 +74,7 @@ for (const path of ['/account', '/app', '/api-account']) for (const locale of ['
   await expect(page.getByText(locale === 'ko' ? '신규 가입은 준비 중이에요.' : 'New registration is coming soon.', { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
 });
-for (const path of ['/account', '/app', '/api-account']) for (const gate of ['legalReady', 'custodyReady'] as const) test(`${path} ${gate} closure distinguishes registration from key custody and permits recovery`, async ({ page }) => {
+for (const path of ['/api-account']) for (const gate of ['legalReady', 'custodyReady'] as const) test(`${path} ${gate} closure distinguishes registration from key custody and permits recovery`, async ({ page }) => {
   await setup(page);
   const writes: string[] = [];
   page.on('request', request => { if (request.url().includes('/v2/web/') && request.method() !== 'GET') writes.push(new URL(request.url()).pathname); });
@@ -133,7 +135,7 @@ for (const path of ['/account', '/app', '/api-account']) for (const gate of ['le
   else await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeEnabled();
   expect(writes).toEqual([...(gate === 'custodyReady' ? ['/v2/web/auth/register'] : []), '/v2/web/auth/recover']);
 });
-for (const path of ['/app', '/api-account']) test(`${path} signup with closed custody validates limits and matching confirmation, then prioritizes recovery codes`, async ({ page }) => {
+for (const path of ['/api-account']) test(`${path} signup with closed custody validates limits and matching confirmation, then prioritizes recovery codes`, async ({ page }) => {
   await setup(page);
   await page.route('**/v2/web/config', route => route.fulfill({ json: { ...config, custodyReady: false } }));
   let registered = false; const writes: unknown[] = [];
@@ -224,7 +226,7 @@ for (const path of ['/app', '/account']) for (const listStatus of [200, 503]) te
   await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY');
   await expect(page.locator('.hero')).toHaveCount(0);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
   await expect(page.getByRole('status').first()).toContainText('Signed out.');
   await expect(page.getByRole('article')).toHaveCount(0);
   await expect(page).toHaveURL(`${new URL(page.url()).origin}${path}`);
@@ -276,7 +278,7 @@ for (const status of [200, 401, 503]) test(`session delayed then ${status} never
     await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
   } else if (status === 401) {
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   } else {
     await expect(page.getByRole('heading', { name: 'Session not verified', exact: true })).toBeVisible();
@@ -297,9 +299,9 @@ for (const retryStatus of [200, 401]) test(`session 503 retry resolves to ${retr
   if (retryStatus === 200) {
     await expect(page.getByRole('heading', { name: 'Remaining usage', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Create account', exact: true })).toHaveCount(0);
-  } else await expect(page.getByRole('heading', { name: 'Create account', exact: true })).toBeVisible();
+  } else await expect(page.getByRole('heading', { name: /You can’t create.*a new account yet/ })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry account', exact: true })).toHaveCount(0);
-  await expect(page.locator('#account-status')).toBeEmpty();
+  await expect(page.locator('#account-status')).toHaveCount(retryStatus === 200 ? 1 : 0);
   expect(attempt).toBe(2);
 });
 for (const result of ['empty', 'populated'] as const) test(`list failure retries to a confirmed ${result} list`, async ({ page }) => {
@@ -333,7 +335,7 @@ for (const result of ['empty', 'populated'] as const) test(`list failure retries
   expect(sessionReads).toBe(1); expect(attempt).toBe(2);
 });
 test('account links navigate distinct pages and clear secrets and errors with keyboard access to the current form', async ({ page }) => {
-  await setup(page); await page.goto('/account?source=synthetic#access');
+  await setup(page); await page.goto('/api-account?source=synthetic#access');
   await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic-only-passphrase!73');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -341,10 +343,10 @@ test('account links navigate distinct pages and clear secrets and errors with ke
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY');
   const recover = page.getByRole('link', { name: 'Forgot your password?', exact: true });
-  await expect(recover).toHaveAttribute('href', '/account?mode=recover');
+  await expect(recover).toHaveAttribute('href', '/api-account?mode=recover');
   await recover.focus(); await recover.press('Enter');
   await expect(page.getByRole('heading', { name: 'Reset password', exact: true })).toBeVisible();
-  await expect(page).toHaveURL(/\/account\?mode=recover$/);
+  await expect(page).toHaveURL(/\/api-account\?mode=recover$/);
   await expect(page.getByRole('status').first()).toBeEmpty();
   await expect(page.getByLabel('Username', { exact: true })).toHaveValue('');
   await page.getByLabel('New password').focus();
@@ -353,9 +355,9 @@ test('account links navigate distinct pages and clear secrets and errors with ke
   await page.getByLabel('Confirm password', { exact: true }).fill('Synthetic-only-reset!94');
   await page.getByLabel('Password recovery code', { exact: true }).fill('synthetic-unused-recovery-code');
   const signIn = page.getByRole('link', { name: 'Sign in', exact: true });
-  await expect(signIn).toHaveAttribute('href', '/app');
+  await expect(signIn).toHaveAttribute('href', '/api-account');
   await signIn.focus(); await signIn.press('Enter');
-  await expect(page).toHaveURL(/\/app$/);
+  await expect(page).toHaveURL(/\/api-account$/);
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await page.getByLabel('Password', { exact: true }).focus();
   await expect(page.getByLabel('Password', { exact: true })).toBeFocused();
@@ -375,7 +377,7 @@ test('recovery failure clears inputs; successful mock recovery still requires a 
   await page.route('**/v2/web/auth/recover', route => ++attempts === 1
     ? route.fulfill({ status: 401, json: { error: 'SENSITIVE_RAW_BODY_MUST_NOT_RENDER' } })
     : route.fulfill({ json: { reauthenticate: true } }));
-  await page.goto('/account?mode=recover');
+  await page.goto('/api-account?mode=recover');
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
     await page.getByLabel('New password').fill('Synthetic-only-reset!94');
@@ -393,7 +395,7 @@ test('recovery failure clears inputs; successful mock recovery still requires a 
   await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   await expect(page.getByRole('heading', { name: 'Security settings' })).toHaveCount(0);
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(/\/api-account$/);
   expect(sessionReads).toBe(1);
   expect(authPaths).toEqual(['/v2/web/auth/recover', '/v2/web/auth/recover']);
 });
@@ -435,7 +437,7 @@ test('public notices need no session; legal readiness hides signup fields and su
   await setup(page);
   await page.route('**/v2/web/config', route => route.fulfill({ json: { ...config, legalReady: false } }));
   await page.goto('/account');
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Create account', exact: true })).toHaveCount(0);
   await page.goto('/app?mode=register');
   await expect(page).toHaveURL(/\/app\?mode=register$/);
@@ -443,7 +445,7 @@ test('public notices need no session; legal readiness hides signup fields and su
   await expect(page.getByLabel('Username', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Password', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Confirm password', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Registration is coming soon.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Only existing accounts can sign in right now.', { exact: true })).toBeVisible();
 });
 for (const path of ['/account', '/api-account']) test(`${path} MFA challenge is ephemeral; errors never expose response text`, async ({ page }) => {
   await setup(page);
@@ -462,7 +464,7 @@ for (const path of ['/account', '/api-account']) test(`${path} MFA challenge is 
   await expect(page.getByRole('link', { name: 'Sign in', exact: true })).toHaveAttribute('href', path === '/api-account' ? '/api-account' : '/app');
   await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page).toHaveURL(`${new URL(page.url()).origin}${path === '/api-account' ? '/api-account' : '/app'}`);
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: path === '/api-account' ? 'Sign in' : 'Enter your username and password', exact: true })).toBeVisible();
   await expect(page.getByLabel('Authenticator code')).toHaveCount(0);
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 });
@@ -712,13 +714,13 @@ for (const probeStatus of [200, 401, 503]) test(`reauth 401 probes session ${pro
   await page.getByLabel('Current password', { exact: true }).fill('Synthetic-wrong-password!73');
   await page.getByRole('button', { name: 'Authenticate again', exact: true }).click();
   if (probeStatus === 401) {
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeFocused();
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeFocused();
     await expect(page.getByRole('status').first()).toContainText('Session expired');
   } else {
     await expect(page.getByRole('status').first()).toContainText(`Request failed (${probeStatus === 200 ? 401 : 503})`);
     await expect(page.getByRole('heading', { name: 'Security settings', exact: true })).toBeVisible();
     await expect(page.getByLabel('Current password', { exact: true })).toHaveValue('');
-    await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toHaveCount(0);
     await expect(page.getByRole('status').first()).not.toContainText('Recent authentication confirmed');
   }
   expect(probes).toBe(1);
@@ -730,8 +732,9 @@ test('login 401 stays an input error and does not claim an expired authenticated
   await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
   await page.getByLabel('Password', { exact: true }).fill('Synthetic-wrong-password!73');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('status').first()).toContainText('Request failed (401)');
-  await expect(page.getByRole('status').first()).not.toContainText('Session expired');
+  await expect(page.getByRole('alert')).toHaveText('Check your username or password.');
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.getByRole('alert')).not.toContainText('Session expired');
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 });
 for (const action of ['replace', 'remove'] as const) for (const status of [401, 403]) test(`connection ${action} ${status} distinguishes session rejection from missing proof or consent`, async ({ page }) => {
@@ -802,11 +805,11 @@ for (const pending of ['card', 'list'] as const) test(`confirmed 401 aborts pend
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   await expect(page.getByRole('heading', { name: 'Security settings', exact: true })).toHaveCount(0);
 });
-for (const width of [320, 1440]) for (const locale of ['en', 'ko'] as const) test(`anonymous pages keep one centered form and secondary links ${locale}/${width}`, async ({ page, browserName }) => {
+for (const width of [320, 1440]) for (const locale of ['en', 'ko'] as const) test(`API anonymous pages retain their existing presentation ${locale}/${width}`, async ({ page, browserName }) => {
   await page.setViewportSize({ width, height: 1000 }); await setup(page);
   for (const [mode, legalReady] of [['login', false], ['login', true], ['register', false], ['register', true], ['recover', false], ['recover', true]] as const) {
     await page.route('**/v2/web/config', route => route.fulfill({ json: { ...config, legalReady, custodyReady: false } }));
-    await page.goto(mode === 'login' ? '/app' : mode === 'register' ? '/app?mode=register' : '/account?mode=recover');
+    await page.goto(mode === 'login' ? '/api-account' : `/api-account?mode=${mode}`);
     await selectLanguage(page, locale);
     const title = mode === 'register' ? locale === 'ko' ? '회원가입' : 'Create account' : mode === 'recover' ? locale === 'ko' ? '비밀번호 찾기' : 'Reset password' : locale === 'ko' ? '로그인' : 'Sign in';
     const heading = page.getByRole('heading', { level: 1, name: title, exact: true });
@@ -1013,7 +1016,7 @@ for (const renewal of [false, true]) test(`explicit terms and adult confirmation
   if (renewal) await page.route('**/v2/web/session', route => route.fulfill({ json: { ...session, consentRequired: true } }));
   const writes: unknown[] = [];
   await page.route(`**/v2/web/${renewal ? 'consent' : 'auth/register'}`, route => { writes.push(route.request().postDataJSON()); return route.fulfill({ status: 503, json: {} }); });
-  await page.goto(renewal ? '/app' : '/account?mode=register');
+  await page.goto(renewal ? '/app' : '/api-account?mode=register');
   if (!renewal) {
     await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
     await page.getByLabel('Password', { exact: true }).fill('Synthetic-signup-password!73');
@@ -1043,7 +1046,7 @@ for (const renewal of [false, true]) test(`explicit terms and adult confirmation
 test('password recovery enforces length and matching confirmation before sending a reset', async ({ page }) => {
   await setup(page); let attempts = 0;
   await page.route('**/v2/web/auth/recover', route => { attempts++; return route.fulfill({ json: { reauthenticate: true } }); });
-  await page.goto('/account?mode=recover');
+  await page.goto('/api-account?mode=recover');
   await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
   const password = page.getByLabel('New password', { exact: true }), confirmation = page.getByLabel('Confirm password', { exact: true });
   for (const input of [password, confirmation]) { await expect(input).toHaveAttribute('minlength', '12'); await expect(input).toHaveAttribute('maxlength', '256'); }
@@ -1069,8 +1072,8 @@ for (const width of [320, 1440]) for (const locale of ['en', 'ko'] as const) tes
   await expect(username).toBeFocused();
   for (const input of [username, password]) {
     await expect(input).toHaveAttribute('aria-invalid', 'true');
-    await expect(input).toHaveAccessibleDescription(locale === 'ko' ? '이 항목을 입력하세요.' : 'Enter this field.');
-    await expect(input).toHaveCSS('border-top-color', 'rgb(255, 180, 180)');
+    await expect(input).toHaveAccessibleDescription(input === username ? locale === 'ko' ? '사용자 이름을 입력해 주세요.' : 'Enter your username.' : locale === 'ko' ? '비밀번호를 입력해 주세요.' : 'Enter your password.');
+    await expect(input.locator('..')).toHaveCSS('border-bottom-color', 'rgb(210, 32, 48)');
   }
   expect(writes).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -1082,7 +1085,7 @@ for (const width of [320, 1440]) for (const locale of ['en', 'ko'] as const) tes
   // Login must not impose the new-password minimum on existing accounts.
   const legacyPassword = 'demo-short';
   await password.fill(legacyPassword); await submit.click();
-  await expect(page.locator('#account-status')).toContainText('401');
+  await expect(page.getByRole('alert')).toHaveText(locale === 'ko' ? '사용자 이름 또는 비밀번호를 확인해 주세요.' : 'Check your username or password.');
   expect(writes).toEqual([{ username: 'synthetic_user', password: legacyPassword }]);
   await expect(password).toHaveValue('');
   await expect(page.locator('[aria-invalid="true"]')).toHaveCount(0);
@@ -1091,7 +1094,7 @@ for (const width of [320, 1440]) for (const locale of ['en', 'ko'] as const) tes
 test('signup independently rejects short username and 11-character password before accepting the 12-character boundary', async ({ page }) => {
   await setup(page); const writes: unknown[] = [];
   await page.route('**/v2/web/auth/register', route => { writes.push(route.request().postDataJSON()); return route.fulfill({ status: 503, json: {} }); });
-  await page.goto('/account?mode=register');
+  await page.goto('/api-account?mode=register');
   const username = page.getByLabel('Username', { exact: true });
   const password = page.getByLabel('Password', { exact: true });
   const confirmation = page.getByLabel('Confirm password', { exact: true });
@@ -1111,7 +1114,7 @@ test('signup independently rejects short username and 11-character password befo
 test('password reset cannot submit without a password recovery code even with matching valid passwords', async ({ page }) => {
   await setup(page); const writes: unknown[] = [];
   await page.route('**/v2/web/auth/recover', route => { writes.push(route.request().postDataJSON()); return route.fulfill({ status: 401, json: {} }); });
-  await page.goto('/account?mode=recover');
+  await page.goto('/api-account?mode=recover');
   await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
   for (const label of ['New password', 'Confirm password']) await page.getByLabel(label, { exact: true }).fill('Synthetic-reset-password!73');
   await page.getByRole('button', { name: 'Change password', exact: true }).click();
@@ -1121,6 +1124,194 @@ test('password reset cannot submit without a password recovery code even with ma
   await page.getByRole('link', { name: 'Sign in', exact: true }).click();
   await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
   await expect(page.locator('[aria-invalid="true"], .field-error')).toHaveCount(0);
+});
+
+for (const path of ['/app', '/account']) for (const width of [320, 390, 1440]) for (const locale of ['en', 'ko'] as const) test(`V2 consumer entry, closed signup and recovery layout ${path}/${locale}/${width}`, async ({ page, browserName }) => {
+  await setup(page); await page.setViewportSize({ width, height: 900 });
+  const writes: string[] = [];
+  page.on('request', request => { if (request.method() !== 'GET' && request.url().includes('/v2/web/')) writes.push(new URL(request.url()).pathname); });
+  for (const mode of ['login', 'not-a-mode', 'register', 'recover'] as const) {
+    await page.goto(`${path}${mode === 'login' ? '' : `?mode=${mode}`}`); await selectLanguage(page, locale);
+    await expect(page.locator('.v2.auth')).toBeVisible();
+    const heading = page.getByRole('heading', { level: 1 });
+    await expect(heading).toHaveCount(1);
+    await expect(heading).toHaveAccessibleName(mode === 'register' ? locale === 'ko' ? '아직 새 계정을 만들 수 없어요' : 'You can’t create a new account yet'
+      : mode === 'recover' ? locale === 'ko' ? '복구 코드로 비밀번호를 바꿀게요' : 'Use a recovery code to change your password'
+      : locale === 'ko' ? '사용자 이름과 비밀번호를 입력해 주세요' : 'Enter your username and password');
+    await page.evaluate(async () => { await document.fonts.ready; });
+    await expect(heading).toHaveCSS('font-family', /Noto Sans KR/);
+    await expect(heading).toHaveCSS('color', 'rgb(25, 31, 40)');
+    await expect(page.locator('.v2.auth')).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+    await expect(page.locator('.account-page, .site-header, .account-footer')).toHaveCount(0);
+    const column = page.locator('main > .t-col');
+    const box = await column.boundingBox();
+    expect(box!.width).toBe(width <= 600 ? width - 40 : 400);
+    expect(Math.abs(box!.x + box!.width / 2 - width / 2)).toBeLessThanOrEqual(1);
+    const cta = column.locator('.t-cta');
+    await expect(cta).toHaveCSS('position', width <= 600 ? 'sticky' : 'static');
+    if (mode === 'register') {
+      await expect(column.locator('form, input, button')).toHaveCount(0);
+      await expect(column.getByRole('link')).toHaveText(locale === 'ko' ? ['기존 계정으로 로그인', '사용량 예시 보기'] : ['Sign in to an existing account', 'View usage example']);
+      await expect(column.getByRole('link').first()).toHaveAttribute('href', '/app');
+      await expect(column.getByRole('link').last()).toHaveAttribute('href', '/#demo');
+    } else {
+      await expect(page.getByLabel(locale === 'ko' ? '사용자 이름' : 'Username', { exact: true })).toHaveAttribute('autocomplete', 'username');
+      await expect(page.locator('main input:not([type="hidden"])')).toHaveCount(2);
+      if (mode === 'recover') {
+        await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '1');
+        await expect(page.getByLabel(locale === 'ko' ? '복구 코드' : 'Password recovery code', { exact: true })).toHaveAttribute('autocomplete', 'off');
+        const note = column.locator('.t-note');
+        await expect(note).toHaveText(locale === 'ko' ? '이메일로는 재설정할 수 없어요.' : 'You can’t reset your password by email.');
+        await expect(note).toHaveCSS('color', 'rgb(25, 31, 40)');
+        await expect(note).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+      } else {
+        await expect(page.getByLabel(locale === 'ko' ? '비밀번호' : 'Password', { exact: true })).toHaveAttribute('autocomplete', 'current-password');
+        await expect(column.getByRole('link', { name: locale === 'ko' ? '가입 안내' : 'Signup information', exact: true })).toHaveAttribute('href', '/app?mode=register');
+        await expect(column.getByRole('link', { name: locale === 'ko' ? '비밀번호 재설정' : 'Reset password', exact: true })).toHaveAttribute('href', '/app?mode=recover');
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-${path.slice(1)}-${mode}-${locale}-${width}.png`, fullPage: true });
+  }
+  expect(writes).toEqual([]);
+});
+
+for (const path of ['/app', '/account']) for (const legalReady of [false, true]) test(`consumer signup stays closed independently of legal readiness ${path}/${legalReady}`, async ({ page }) => {
+  await setup(page);
+  await page.route('**/v2/web/config', route => route.fulfill({ json: { ...config, legalReady } }));
+  const writes: unknown[] = [];
+  await page.route('**/v2/web/auth/register', route => { writes.push(route.request().postDataJSON()); return route.fulfill({ status: 503, json: {} }); });
+  await page.goto(`${path}?mode=register`);
+  await expect(page.getByRole('heading', { name: 'You can’t create a new account yet', exact: true })).toBeVisible();
+  await expect(page.locator('main form, main input, main button')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Sign in to an existing account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Signup information', exact: true }).click();
+  await expect(page.locator('main form, main input')).toHaveCount(0); expect(writes).toEqual([]);
+});
+
+for (const path of ['/app', '/account']) test(`two-step recovery validates presence only, sends the original final body and never signs in ${path}`, async ({ page }) => {
+  await setup(page); let sessionReads = 0; let attempts = 0; const writes: { path: string; body: unknown }[] = [];
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname;
+    if (pathname === '/v2/web/session') sessionReads++;
+    if (pathname.includes('/v2/web/auth/')) writes.push({ path: pathname, body: request.postDataJSON() });
+  });
+  await page.route('**/v2/web/auth/recover', route => ++attempts === 1 ? route.fulfill({ status: 401, json: { error: 'SENSITIVE_RAW_BODY' } }) : route.fulfill({ json: { reauthenticate: true } }));
+  await page.goto(`${path}?mode=recover`);
+  const username = ' unconfirmed+Name ', code = 'code-with-unconfirmed-format', password = 'Synthetic-new-password!73';
+  const next = page.getByRole('button', { name: 'Next', exact: true });
+  await next.click(); await expect(page.getByLabel('Username', { exact: true })).toBeFocused();
+  await expect(page.getByLabel('Username', { exact: true })).toHaveAccessibleDescription('Enter your username.');
+  await page.getByLabel('Username', { exact: true }).fill(username); await next.click();
+  await expect(page.getByLabel('Password recovery code', { exact: true })).toBeFocused();
+  expect(writes).toEqual([]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByLabel('Username', { exact: true }).fill(username);
+    await page.getByLabel('Password recovery code', { exact: true }).fill(code); await next.click();
+    await expect(page.getByRole('heading', { name: 'Create a new password', exact: true })).toBeFocused();
+    await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '2');
+    expect(writes).toHaveLength(attempt);
+    const newPassword = page.getByLabel('New password', { exact: true }), confirmation = page.getByLabel('Confirm password', { exact: true });
+    await newPassword.fill('short'); await confirmation.fill('short');
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await expect(newPassword).toBeFocused(); await expect(newPassword).toHaveAccessibleDescription('Use 12–256 characters.');
+    await newPassword.fill(password); await confirmation.fill('Synthetic-mismatch!94');
+    await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    await expect(confirmation).toBeFocused(); await expect(confirmation).toHaveAccessibleDescription('Passwords do not match. Enter the same password again.');
+    expect(writes).toHaveLength(attempt);
+    await confirmation.fill(password); await page.getByRole('button', { name: 'Change password', exact: true }).click();
+    if (attempt === 0) {
+      await expect(page.getByRole('alert')).toHaveText('Check your username or recovery code.'); await expect(page.getByRole('alert')).toBeFocused();
+      await expect(page.getByLabel('Username', { exact: true })).toHaveValue('');
+      await expect(page.getByLabel('Password recovery code', { exact: true })).toHaveValue('');
+      await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
+      await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY');
+    }
+  }
+  await expect(page.getByRole('heading', { name: 'Your password has been changed', exact: true })).toBeFocused();
+  await expect(page.getByText('You aren’t signed in automatically. Sign in with your new password.', { exact: true })).toBeVisible();
+  await expect(page.locator('main form, main input, .personal-usage, #security-settings')).toHaveCount(0);
+  expect(sessionReads).toBe(1);
+  expect(writes).toEqual(Array.from({ length: 2 }, () => ({ path: '/v2/web/auth/recover', body: { username, password, recoveryCode: code } })));
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'quotadock.language'))).toEqual([]);
+  await page.getByRole('link', { name: 'Sign in with your new password', exact: true }).click();
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+});
+
+test('recovery back retains the draft in memory; cancel and reload clear it; lost-code help promises no recovery', async ({ page, browserName }) => {
+  await setup(page); await page.setViewportSize({ width: 390, height: 844 }); const writes: string[] = [];
+  page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });
+  await page.goto('/app?mode=recover');
+  const lost = page.getByRole('link', { name: 'I lost my recovery code', exact: true });
+  await lost.click(); await expect(lost).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#rc-lost')).toContainText('Don’t include passwords or recovery codes');
+  await expect(page.locator('#rc-lost')).toHaveCSS('color', 'rgb(25, 31, 40)');
+  await expect(page.locator('#rc-lost a')).toHaveAttribute('href', '/support');
+  if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-lost-code-help-390.png`, fullPage: true });
+  await page.getByLabel('Username', { exact: true }).fill('synthetic-draft');
+  await page.getByLabel('Password recovery code', { exact: true }).fill('synthetic-code');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await page.getByLabel('New password', { exact: true }).fill('Synthetic-cleared-password!73');
+  await page.getByRole('button', { name: 'Previous step', exact: true }).click();
+  await expect(page.getByLabel('Username', { exact: true })).toHaveValue('synthetic-draft');
+  await expect(page.getByLabel('Password recovery code', { exact: true })).toHaveValue('synthetic-code');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(page.getByLabel('New password', { exact: true })).toHaveValue('Synthetic-cleared-password!73');
+  await page.reload(); await expect(page.getByLabel('Password recovery code', { exact: true })).toHaveValue('');
+  await page.getByLabel('Password recovery code', { exact: true }).fill('synthetic-cancelled-code');
+  await page.getByRole('link', { name: 'Back to sign in', exact: true }).click();
+  await page.getByRole('link', { name: 'Reset password', exact: true }).click();
+  await expect(page.getByLabel('Password recovery code', { exact: true })).toHaveValue('');
+  expect(writes).toEqual([]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'quotadock.language'))).toEqual([]);
+});
+
+for (const mode of ['login', 'recover'] as const) test(`V2 password toggle and pending ${mode} keep inputs read-only, reject duplicates and focus failure`, async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await setup(page); let release!: () => void; let calls = 0;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route(`**/v2/web/auth/${mode}`, async route => { calls++; await held; await route.fulfill({ status: 503, json: { error: 'SENSITIVE_RAW_BODY' } }); });
+  await page.goto(`/app${mode === 'recover' ? '?mode=recover' : ''}`);
+  await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
+  if (mode === 'recover') { await page.getByLabel('Password recovery code', { exact: true }).fill('synthetic-code'); await page.getByRole('button', { name: 'Next', exact: true }).click(); }
+  const password = page.getByLabel(mode === 'recover' ? 'New password' : 'Password', { exact: true });
+  await password.fill('Synthetic-password!73');
+  await expect(password).toHaveAttribute('type', 'password');
+  const show = page.getByRole('button', { name: mode === 'recover' ? 'New password Show' : 'Password Show', exact: true });
+  await show.click(); await expect(password).toHaveAttribute('type', 'text'); await expect(password).toHaveValue('Synthetic-password!73');
+  await page.getByRole('button', { name: mode === 'recover' ? 'New password Hide' : 'Password Hide', exact: true }).click(); await expect(password).toHaveAttribute('type', 'password');
+  if (mode === 'recover') await page.getByLabel('Confirm password', { exact: true }).fill('Synthetic-password!73');
+  await page.getByRole('button', { name: mode === 'recover' ? 'Change password' : 'Sign in', exact: true }).click();
+  try {
+    await expect(page.locator('#account-auth-form')).toHaveAttribute('aria-busy', 'true');
+    const pending = page.getByRole('button', { name: mode === 'recover' ? 'Changing password…' : 'Signing in…', exact: true });
+    await expect(pending).toBeDisabled();
+    for (const input of await page.locator('main input:not([type="hidden"])').all()) await expect(input).toHaveJSProperty('readOnly', true);
+    await expect(password).toHaveValue('');
+    await password.press('Enter'); expect(calls).toBe(1);
+    if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-${mode}-pending-390.png`, fullPage: true });
+  } finally { release(); }
+  await expect(page.getByRole('alert')).toBeFocused(); await expect(page.getByRole('alert')).toContainText('Please retry.');
+  await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY');
+  await expect(page.locator('#account-auth-form')).toHaveAttribute('aria-busy', 'false');
+  if (process.env.CAPTURE_WEB === '1') await page.screenshot({ path: `/scratch/app/.amp/in/artifacts/auth-v2-${browserName}-${mode}-server-error-390.png`, fullPage: true });
+});
+
+test('a malformed recovery response cannot show completion or restore a session', async ({ page }) => {
+  await setup(page);
+  await page.route('**/v2/web/auth/recover', route => route.fulfill({ status: 200, json: { success: true, error: 'SENSITIVE_RAW_BODY' } }));
+  await page.goto('/app?mode=recover');
+  await page.getByLabel('Username', { exact: true }).fill('synthetic_user');
+  await page.getByLabel('Password recovery code', { exact: true }).fill('synthetic-code');
+  await page.getByRole('button', { name: 'Next', exact: true }).click();
+  for (const name of ['New password', 'Confirm password']) await page.getByLabel(name, { exact: true }).fill('Synthetic-password!73');
+  await page.getByRole('button', { name: 'Change password', exact: true }).click();
+  await expect(page.getByRole('alert')).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Your password has been changed', exact: true })).toHaveCount(0);
+  await expect(page.locator('.personal-usage, #security-settings')).toHaveCount(0);
+  await expect(page.getByLabel('Password recovery code', { exact: true })).toHaveValue('');
+  await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY');
 });
 
 for (const locale of ['en', 'ko'] as const) test(`MFA rejects blank, short and six-character nonnumeric codes without requests/${locale}`, async ({ page }) => {
@@ -1194,7 +1385,7 @@ for (const width of [320, 1440]) test(`MFA setup requires recent authentication 
   await expect(page.getByRole('heading', { name: 'Security settings', exact: true })).toHaveCount(0);
   expect(confirmations).toEqual([{ enrollmentToken: syntheticEnrollment.enrollmentToken, code: '654321' }, { enrollmentToken: syntheticEnrollment.enrollmentToken, code: '123456' }]);
   await page.getByRole('button', { name: 'I have saved these codes', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeFocused();
   await expect(page.locator('body')).not.toContainText(syntheticCodes[0]);
   await expect(page.locator('body')).not.toContainText('SENSITIVE_RAW_BODY'); expect(external).toEqual([]);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key !== 'quotadock.language'))).toEqual([]);
@@ -1218,7 +1409,7 @@ test('lost-authenticator recovery uses only the restricted MFA grant, never pass
   await page.getByLabel('New authenticator code').fill('123456'); await page.getByRole('button', { name: 'Confirm and activate MFA', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Save your one-time recovery codes now' })).toBeVisible();
   await page.getByRole('button', { name: 'I have saved these codes', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
   expect(writes.map(write => write.path)).toEqual(['/v2/web/auth/login', '/v2/web/auth/mfa/recover', '/v2/web/security/totp/confirm']);
   expect(writes[1].body).toEqual({ challenge, recoveryCode: syntheticCodes[0] });
 });
@@ -1252,7 +1443,7 @@ test('MFA disable preserves operator refusal, then clears revoked account state 
     await details.getByRole('checkbox').check(); await details.getByRole('button', { name: 'Confirm disable MFA', exact: true }).click();
     if (attempt === 0) { await expect(page.getByText('Security change refused (403).', { exact: false })).toBeVisible(); await expect(page.getByRole('heading', { name: 'Security settings', exact: true })).toBeVisible(); }
   }
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeFocused();
   await expect(page.locator('#account-status')).toContainText('Sessions and machine credentials were revoked');
   await expect(page.getByRole('article')).toHaveCount(0); expect(calls).toBe(2);
 });

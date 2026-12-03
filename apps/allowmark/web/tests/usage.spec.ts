@@ -184,5 +184,5 @@ test('confirmed session rejection clears all reports and pending import', async 
   await account(page, [normalized]); await page.goto('/app'); await expect(page.locator('.personal-usage > .usage-cards article')).toBeVisible(); await choose(page, codex);
   await page.route('**/v2/web/usage/codex', route => route.fulfill({ status: 401 }));
   await page.locator('#usage-import input[type=checkbox]').check(); await page.getByRole('button', { name: 'Save to my account', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible(); await expect(page.locator('.personal-usage')).toHaveCount(0); await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible(); await expect(page.locator('.personal-usage')).toHaveCount(0); await expect(page.getByLabel('Password', { exact: true })).toHaveValue('');
 });

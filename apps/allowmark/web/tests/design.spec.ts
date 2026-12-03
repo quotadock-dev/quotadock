@@ -372,69 +372,71 @@ for (const language of ['en', 'ko'] as const) for (const { width, height } of [{
   await page.goto('/');
   await page.evaluate(async () => { await document.fonts.ready; });
 
-  const root = page.locator('.landing'), example = root.getByRole('figure', { name: ko ? '사용량 예시' : 'Usage example', exact: true });
-  const primary = root.getByRole('link', { name: ko ? '사용량 예시 보기' : 'View usage example', exact: true });
-  const steps = root.locator('#features').getByRole('listitem');
+  const root = page.locator('.landing'), example = root.locator('#demo');
+  await expect(example).toHaveAccessibleName(ko ? '사용량 예시' : 'Usage example');
+  const primary = root.locator('.cta-row a').first();
+  const steps = root.locator('#how').getByRole('listitem');
   await expect(page).toHaveTitle(ko ? 'Allowmark — AI 사용량 대시보드' : 'Allowmark — AI usage dashboard');
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /보고서를 수동으로 가져와.*가져온 시점의 기록/);
-  await expect(root.getByRole('heading', { level: 1 })).toContainText(ko ? 'Claude Code와 Codex' : 'Claude Code and Codex');
-  await expect(root.locator('.landing-lead')).toContainText(ko ? '사용량 보고서를 직접 가져오면' : 'Manually import usage reports');
-  await expect(root.locator('.landing-freshness')).toHaveText(ko ? '보고서를 가져온 시점의 값이에요.' : 'These are snapshots from the time you import.');
-  await expect(root.locator('.landing-admission')).toHaveText(ko ? '신규 가입 준비 중' : 'Public signup is closed');
-  await expect(root.getByRole('figure')).toHaveCount(1);
-  await expect(example).toHaveAccessibleDescription(ko ? '화면 예시 · 가상 수치' : 'Example · synthetic values');
-  await expect(root.getByText(ko ? '화면 예시 · 가상 수치' : 'Example · synthetic values', { exact: true })).toHaveCount(1);
+  await expect(root.getByRole('heading', { level: 1 })).toContainText(ko ? 'AI 사용량을' : 'AI usage.');
+  await expect(root.locator('.lead')).toContainText('Claude Code');
+  await expect(root.locator('.cta-note')).toContainText(ko ? '자동으로 갱신되지 않습니다.' : 'do not update automatically.');
+  await expect(root.locator('.caption')).toHaveText(ko ? '예시 값입니다. 실제 계정 값이 아닙니다.' : 'Example values, not readings from a real account.');
+  await expect(root.locator('main > section')).toHaveCount(5);
   await expect(example.getByRole('article')).toHaveCount(2);
-  await expect(root.getByRole('meter')).toHaveCount(4);
+  await expect(example).toHaveCSS('border-top-width', '0px');
+  expect(Math.abs((await rect(example.getByRole('article').first())).y - (await rect(example)).y)).toBeLessThanOrEqual(1);
   for (const [provider, values] of [['Claude Code', [72, 91]], ['Codex', [84, 24]]] as const) {
     const card = example.getByRole('article', { name: provider, exact: true });
-    expect(await card.getByRole('meter').evaluateAll(nodes => nodes.map(node => (node as HTMLMeterElement).value))).toEqual([...values]);
-    await expect(card.getByRole('meter').first()).toHaveAccessibleName(`${provider} ${ko ? '5시간 한도' : '5-hour limit'}`);
-    await expect(card.getByRole('meter').last()).toHaveAccessibleName(`${provider} ${ko ? '7일 한도' : '7-day limit'}`);
+    expect(await card.locator('.meter').evaluateAll(nodes => nodes.map(node => Number((node as HTMLElement).dataset.value)))).toEqual([...values]);
+    await expect(card.getByRole('img').first()).toHaveAccessibleName(new RegExp(`${ko ? '5시간' : '5 hours'} ${values[0]}%`));
+    await expect(card.getByRole('img').last()).toHaveAccessibleName(new RegExp(`${ko ? '7일' : '7 days'} ${values[1]}%`));
+    await expect(card.locator('.ai-foot')).toContainText(ko ? '보고서 기준' : 'Report as of');
   }
-  for (const meter of await example.getByRole('meter').all()) {
-    await expect(meter).toHaveAttribute('aria-valuetext', ko ? /남음.*가상 수치/ : /left.*synthetic value/);
-    expect((await rect(meter)).width).toBeGreaterThan((await rect(meter.locator('..'))).width * .9);
+  for (const meter of await example.locator('.meter').all()) {
+    expect((await rect(meter.locator('.bar'))).width).toBeGreaterThan((await rect(meter)).width * .9);
+    expect(await meter.locator('.bar > span').evaluate(node => getComputedStyle(node).backgroundImage)).toBe('none');
   }
-  const caution = example.getByText(ko ? '주의' : 'Caution', { exact: true });
+  expect(await example.locator('[data-value="24"] .bar > span').evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(244, 155, 14)');
+  const caution = example.getByText(ko ? '잔량 주의' : 'Watch your usage', { exact: true });
   await expect(caution).toHaveCount(1); await expect(caution).toBeVisible();
-  await expect(example.getByRole('meter', { name: ko ? 'Codex 7일 한도' : 'Codex 7-day limit', exact: true })).toHaveAttribute('aria-valuetext', ko ? '24% 남음 · 주의 · 가상 수치' : '24% left · Caution · synthetic value');
   expect(await contrast(caution)).toBeGreaterThanOrEqual(4.5);
-  await expect(example).not.toContainText(/Max|Pro|plan|요금제|reset|리셋|unknown|미확인|알 수 없음|verified|검증|live/i);
-  await expect(root.locator('input, textarea, form, #plans, .pricing')).toHaveCount(0);
+  await expect(example.locator('article').first()).toContainText(ko ? '요금제 미확인' : 'Plan unknown');
+  await expect(example.locator('.meter-foot')).toHaveCount(4);
+  const states = root.locator('.state-list');
+  await expect(states.locator('.state-row')).toHaveCount(7);
+  await expect(states.locator('[data-value="0"]')).toHaveClass('bar empty');
+  await expect(states.locator('[data-value="unknown"]')).toHaveClass('bar unknown');
+  await expect(states.locator('[data-value="unknown"]').locator('..').locator('.v')).toHaveText('—');
+  await expect(root.locator('input, textarea, form')).toHaveCount(0);
   await expect(root.locator('main')).not.toContainText(/Gemini|Grok|OAuth/);
-  await expect(root.locator('.landing-actions a')).toHaveCount(1);
   await expect(steps).toHaveCount(3);
-  await expect(root.locator('#features')).toContainText(ko ? '수동 보고서 가져오기는 무료예요.' : 'Manual report imports are free.');
   await expect(steps.nth(0)).toContainText('Claude Code');
   await expect(steps.nth(0)).toContainText('Codex');
-  await expect(root.locator('#features')).not.toContainText(/\/status|\/copy|statusline|JSON/);
-  await expect(steps.nth(1)).toContainText(ko ? '미리보기를 확인하고 저장' : 'review the preview, then save');
-  await expect(steps.nth(2)).toContainText(ko ? '최신 값이 필요하면 다시 가져옵니다.' : 'Import again when you need a newer reading.');
-  await expect(root.locator('.landing-trust')).toContainText(ko ? 'AI 제공자의 비밀번호·API 키·쿠키' : 'provider passwords, API keys and cookies');
-  const footer = root.getByRole('navigation', { name: ko ? '웹 안내' : 'Web notices', exact: true });
+  await expect(steps.nth(1)).toContainText(ko ? '계정에 저장' : 'save it to your account');
+  await expect(root.locator('#how .sec-head')).toContainText(ko ? '비밀번호와 쿠키는 웹으로 보내지 않습니다.' : 'passwords and cookies never go to the web app.');
+  await expect(root.locator('.plan')).toHaveCount(3);
+  await expect(root.locator('#pricing')).toContainText('2,990');
+  await expect(root.locator('#pricing')).toContainText('5,990');
+  await expect(root.locator('#pricing')).toContainText(ko ? '신규 가입은 준비 중' : 'Public signup is closed');
+  await expect(root.locator('#pricing button')).toHaveCount(0);
+  await expect(root.locator('.plan:not(.now) a')).toHaveCount(0);
+  const footer = root.getByRole('navigation', { name: ko ? '운영 안내' : 'Service information', exact: true });
   for (const href of ['/terms', '/privacy', '/support', 'https://github.com/quotadock-dev/quotadock', '/THIRD_PARTY_NOTICES.md']) {
     await expect(footer.locator(`a[href="${href}"]`)).toHaveCount(1);
   }
-  await expect(root.locator('a[href="https://github.com/quotadock-dev/quotadock"]')).toHaveCount(1);
-  await expect(root.getByRole('link', { name: ko ? '로그인' : 'Sign in', exact: true })).toHaveAttribute('href', '/app');
   await target(primary);
   await contained(example, root.locator('main'));
-  const openingBox = await rect(root.locator('.landing-opening')), exampleBox = await rect(example);
+  const openingBox = await rect(root.locator('.hero-copy')), exampleBox = await rect(example);
   if (width >= 1280) expect(exampleBox.x).toBeGreaterThanOrEqual(openingBox.x + openingBox.width);
-  else expect(exampleBox.y).toBeGreaterThanOrEqual(openingBox.y + openingBox.height);
-  // A visible DOM node below the fold is not enough: both providers, all four
-  // windows, the caution, and the manual/snapshot context must fit before scrolling.
-  if (width === 390 || width === 1280) {
-    expect(await page.evaluate(() => scrollY)).toBe(0);
-    for (const node of await root.locator('.landing-lead, .landing-freshness, .landing-admission, .landing-primary, #example-label, .landing-example-provider h2, .landing-example-window, .landing-example-caution').all()) {
-      const box = await rect(node);
-      expect(box.y).toBeGreaterThanOrEqual(0);
-      expect(box.y + box.height).toBeLessThanOrEqual(height);
-      await expect(node).toBeInViewport({ ratio: 1 });
-    }
+  else if (width <= 768) expect(exampleBox.y).toBeGreaterThanOrEqual(openingBox.y + openingBox.height);
+  if (ko && width >= 1280) {
+    const plans = await rect(root.locator('.plans'));
+    expect(plans.width).toBeLessThanOrEqual(800);
+    expect(Math.abs(plans.x + plans.width / 2 - width / 2)).toBeLessThanOrEqual(1);
   }
-  for (const selector of ['.landing-lead', '.landing-freshness', '#example-label', '.landing-admission', '.landing-steps p', '.landing-trust p', '.landing-primary', '.landing-example-reading span']) {
+  expect(await root.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(242, 244, 246)');
+  for (const selector of ['h1', 'h2', 'h3', '.lead', '.cta-note', '.caption', '.steps p', '.pct-u', '.btn', '.desc']) {
     for (const node of await root.locator(selector).all()) expect(await contrast(node)).toBeGreaterThanOrEqual(4.5);
   }
   await noOverflow(page, width);
@@ -443,17 +445,11 @@ for (const language of ['en', 'ko'] as const) for (const { width, height } of [{
     if (width === 390 || width === 1280) await page.screenshot({ path: `.amp/in/artifacts/design-${browserName}-landing-first-screen-${language}-${width}x${height}.png` });
   }
 
-  await expect(root.locator('.language-trigger')).toContainText(ko ? '한국어' : 'English');
-  await target(root.locator('.language-trigger'));
-  await root.locator('.language-trigger').click();
-  await expect(root.locator('.language-menu')).toHaveAttribute('open', '');
-  await noOverflow(page, width);
-  if (process.env.CAPTURE_WEB && width === 320) await page.screenshot({ path: `.amp/in/artifacts/design-${browserName}-landing-menu-${language}-${width}.png` });
-  await page.keyboard.press('Escape');
-  await expect(root.locator('.language-trigger')).toBeFocused();
-  await expect(root.locator('.language-menu')).not.toHaveAttribute('open');
+  await expect(root.locator('.lang button[aria-pressed=true]')).toHaveText(ko ? '한국어' : 'English');
+  await selectLanguage(page, language === 'ko' ? 'en' : 'ko');
+  await expect(page.locator('html')).toHaveAttribute('lang', language === 'ko' ? 'en' : 'ko');
   await primary.focus(); await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#example$/);
+  await expect(page).toHaveURL(/#demo$/);
   await expect(example).toBeInViewport(); await expect(example).toBeFocused();
   expect(requests.every(url => new URL(url).origin === new URL(page.url()).origin && !/\/v[12]\//.test(url))).toBe(true);
   expect(errors).toEqual([]);
@@ -461,6 +457,7 @@ for (const language of ['en', 'ko'] as const) for (const { width, height } of [{
 
 for (const language of ['en', 'ko'] as const) test(`G22 landing doubled text ${language}`, async ({ page, browserName }) => {
   await page.setViewportSize({ width: 320, height: 1000 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(value => localStorage.setItem('quotadock.language', value), language);
   await page.goto('/'); await page.evaluate(async () => { await document.fonts.ready; });
   const root = page.locator('.landing'), title = root.getByRole('heading', { level: 1 });
@@ -468,14 +465,63 @@ for (const language of ['en', 'ko'] as const) test(`G22 landing doubled text ${l
   await doubleText(page, '.landing, .landing *');
   expect(await title.evaluate(node => parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(original * 2 - .1);
   await noOverflow(page, 320);
-  for (const selector of ['h1', '.landing-lead', '.landing-freshness', '.landing-admission', '.landing-primary', '.landing-login', '.language-trigger', '.landing-steps li', '.landing-trust', '.landing-example', '.landing-example-reading', '.landing-example-window', '.landing-footer']) {
+  for (const selector of ['h1', '.lead', '.cta-note', '.btn', '.steps li', '.ai-card', '.meter', '.footer']) {
     for (const node of await root.locator(selector).all()) await noClipping(node);
   }
-  await expect(root.getByRole('meter')).toHaveCount(4);
-  await expect(root.locator('#example-label')).toBeVisible();
-  const primary = root.locator('.landing-primary');
+  await expect(root.locator('.ai-card .bar')).toHaveCount(4);
+  await expect(root.locator('.caption')).toBeVisible();
+  const primary = root.locator('.cta-row a').first();
   await target(primary); await primary.focus(); await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/#example$/);
-  await expect(root.locator('#example')).toBeInViewport(); await expect(root.locator('#example')).toBeFocused();
+  await expect(page).toHaveURL(/#demo$/);
+  await expect(root.locator('#demo')).toBeInViewport(); await expect(root.locator('#demo')).toBeFocused();
   if (process.env.CAPTURE_WEB) await page.screenshot({ path: `.amp/in/artifacts/design-${browserName}-landing-double-text-${language}-320.png`, fullPage: true });
+});
+
+test('V2 gauges animate current width/color but announce final readings, and respect motion changes', async ({ page }) => {
+  await page.clock.install(); await page.goto('/');
+  const gauge = page.locator('#demo [data-value="72"]');
+  await expect(gauge.locator('.pct-n')).toHaveText('0%');
+  await expect(gauge.getByRole('img')).toHaveAccessibleName(/72%.*Plenty left/);
+  await page.clock.runFor(850);
+  const partial = Number((await gauge.locator('.pct-n').innerText()).replace('%', ''));
+  expect(partial).toBeGreaterThan(0); expect(partial).toBeLessThan(72);
+  expect(await gauge.locator('.bar > span').evaluate(node => getComputedStyle(node).backgroundImage)).toBe('none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(gauge.locator('.pct-n')).toHaveText('72%');
+  await expect(page.locator('.landing')).not.toHaveAttribute('data-motion', 'active');
+  for (const section of await page.locator('[data-reveal]').all()) expect(await section.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+});
+
+for (const fallback of ['reduced', 'no-observer'] as const) test(`V2 effect fallback ${fallback} keeps final values and all sections visible`, async ({ page }) => {
+  if (fallback === 'reduced') await page.emulateMedia({ reducedMotion: 'reduce' });
+  else await page.addInitScript(() => { delete (window as unknown as Record<string, unknown>).IntersectionObserver; });
+  await page.goto('/');
+  await expect(page.locator('#demo .pct-n')).toHaveText(['72%', '91%', '84%', '24%']);
+  await expect(page.locator('.landing')).not.toHaveAttribute('data-motion', 'active');
+  for (const section of await page.locator('[data-reveal]').all()) expect(await section.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+});
+
+test('V2 footer language keeps failed storage choices local and recovers persistence', async ({ page }) => {
+  await page.addInitScript(() => { const original = Storage.prototype.setItem; Storage.prototype.setItem = function(key, value) { if (key === 'quotadock.language' && value === 'ko') throw new Error('blocked'); return original.call(this, key, value); }; });
+  await page.goto('/');
+  const korean = page.locator('.lang').getByRole('button', { name: '한국어' });
+  await korean.focus(); await page.keyboard.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'ko');
+  await expect(page.locator('#language-save-status')).toHaveAttribute('role', 'status');
+  await expect(page.locator('#language-save-status')).toContainText('저장하지 못했습니다');
+  expect(await page.evaluate(() => localStorage.getItem('quotadock.language'))).toBeNull();
+  await selectLanguage(page, 'en'); await expect(page.locator('#language-save-status')).toBeEmpty();
+  await page.reload(); await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+});
+
+for (const path of ['/terms', '/privacy', '/support', '/api-account?mode=register']) test(`existing example link from ${path} reaches the V2 cards`, async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('quotadock.language', 'en'));
+  await page.route('**/v2/web/**', route => new URL(route.request().url()).pathname.endsWith('/config')
+    ? route.fulfill({ json: { enabled: true, termsVersion: 'synthetic-v1', legalReady: false, custodyReady: false, providers: [] } })
+    : route.fulfill({ status: 401 }));
+  await page.goto(path);
+  await page.getByRole('link', { name: path.startsWith('/api-account') ? 'View usage example' : 'Usage example', exact: true }).click();
+  await expect(page).toHaveURL(/\/#example$/);
+  await expect(page.locator('#demo')).toBeInViewport();
+  await expect(page.locator('#demo .ai-card')).toHaveCount(2);
 });

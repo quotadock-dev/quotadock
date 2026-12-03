@@ -124,7 +124,7 @@ for (const operation of ['GET', 'POST', 'DELETE']) test(`CLI ${operation} 401 cl
   if (operation === 'GET') { f.listStatus = 401; await page.getByRole('button', { name: 'Reload CLI connections', exact: true }).click(); }
   if (operation === 'POST') { f.postStatus = 401; await issue(page); }
   if (operation === 'DELETE') { f.deleteStatus = 401; await page.getByRole('button', { name: 'Disconnect CLI', exact: true }).click(); await page.getByRole('button', { name: 'Confirm CLI disconnection', exact: true }).click(); }
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible();
   await expect(page.locator('#cli-connections, .usage-cards, .cli-pairing-code')).toHaveCount(0);
 });
 
@@ -207,7 +207,7 @@ test('busy, locale abort and late POST cannot reveal a code or replay a mutation
   f.heldPost = null; await issue(page); await expect.poll(() => f.heldPost !== null).toBe(true);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await f.heldPost!.fulfill({ json: { connection: connection(), pairingCode: code } }).catch(() => {});
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible(); await expect(page.locator('.cli-pairing-code, #cli-connections')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible(); await expect(page.locator('.cli-pairing-code, #cli-connections')).toHaveCount(0);
   expect(posts(f)).toHaveLength(2);
 });
 
@@ -225,7 +225,7 @@ test('list reload excludes disconnection and a late list cannot restore a signed
   await expect.poll(() => pending.route !== null).toBe(true);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await pending.route!.fulfill({ json: { enabled: true, connections: f.connections } }).catch(() => {});
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible(); await expect(page.locator('#cli-connections')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible(); await expect(page.locator('#cli-connections')).toHaveCount(0);
 });
 
 test('visible-only polling preserves receipt, error values, draft/preview/save/delete isolation and session abort', async ({ page, browserName }) => {
@@ -257,7 +257,7 @@ test('visible-only polling preserves receipt, error values, draft/preview/save/d
   f.holdUsage = true; await page.clock.runFor(30001); await expect.poll(() => f.heldUsage !== null).toBe(true);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await f.heldUsage!.fulfill({ json: { reports: [saved] } }).catch(() => {});
-  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible(); await expect(page.locator('.usage-cards')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Enter your username and password', exact: true })).toBeVisible(); await expect(page.locator('.usage-cards')).toHaveCount(0);
   const signedOutReads = reads(f); await page.clock.runFor(60001); expect(reads(f)).toBe(signedOutReads);
 });
 

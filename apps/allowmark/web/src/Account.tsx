@@ -23,6 +23,20 @@ const updateModeUrl = (mode: AuthMode) => {
 };
 const field = (form: HTMLFormElement, name: string) => String(new FormData(form).get(name) ?? '');
 const checked = (form: HTMLFormElement, name: string) => new FormData(form).get(name) === 'on';
+const emptyRecoveryDraft = () => ({ username: '', code: '', password: '', confirmPassword: '' });
+function AuthInput({ name, label, password = false, autoComplete, error, hint, busy, t, minLength, maxLength, defaultValue }: { name: string; label: string; password?: boolean; autoComplete: string; error?: string; hint?: string; busy: boolean; t: Copy; minLength?: number; maxLength?: number; defaultValue?: string }) {
+  const id = useId();
+  const [shown, setShown] = useState(false);
+  return <div className={`t-field${error ? ' err' : ''}`}>
+    <label className="t-label" htmlFor={id}>{label}</label>
+    <div className="t-inrow"><input className="t-input" id={id} name={name} type={password && !shown ? 'password' : 'text'} autoComplete={autoComplete} autoCapitalize="none" spellCheck={false} required readOnly={busy} minLength={minLength} maxLength={maxLength} defaultValue={defaultValue} aria-invalid={Boolean(error)} aria-describedby={[hint ? `${id}-hint` : '', error ? `${id}-error` : ''].filter(Boolean).join(' ') || undefined} />
+      {password && <button className="t-eye" type="button" aria-controls={id} aria-pressed={shown} onClick={() => setShown(value => !value)}><span className="sr">{label} </span>{shown ? t('Hide', '숨기기') : t('Show', '표시')}</button>}
+    </div>
+    {hint && <p className="t-hint" id={`${id}-hint`}>{hint}</p>}
+    {error && <p className="t-err field-error" id={`${id}-error`}>{error}</p>}
+  </div>;
+}
+const BackIcon = () => <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M14 4l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 function Input({ name, label, type = 'text', autoComplete, required = true, minLength, maxLength, pattern, error }: { name: string; label: string; type?: string; autoComplete?: string; required?: boolean; minLength?: number; maxLength?: number; pattern?: string; error?: string }) {
   const id = useId();
   return <div className="web-field"><label htmlFor={id}>{label}</label><input id={id} name={name} type={type} autoComplete={autoComplete} required={required} minLength={minLength} maxLength={maxLength ?? (type === 'password' ? 1024 : 256)} pattern={pattern} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} onInput={event => event.currentTarget.setCustomValidity('')} />{error && <p className="field-error" id={`${id}-error`}>{error}</p>}</div>;
@@ -50,6 +64,11 @@ export function Account({ language, control }: { language: Language; control: Re
   const [codeKind, setCodeKind] = useState<'password' | 'mfa'>('password');
   const [notice, setNotice] = useState('');
   const [authErrors, setAuthErrors] = useState<Record<string, string>>({});
+  const [recoveryStep, setRecoveryStep] = useState<1 | 2 | 3>(1);
+  const recoveryDraft = useRef(emptyRecoveryDraft());
+  const [lostCode, setLostCode] = useState(false);
+  const [authFailure, setAuthFailure] = useState(false);
+  const authAlert = useRef<HTMLParagraphElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [logoutState, setLogoutState] = useState<'idle' | 'pending' | 'error'>('idle');
   const [loading, setLoading] = useState(true);
@@ -70,21 +89,36 @@ export function Account({ language, control }: { language: Language; control: Re
   const cliManagementSupported = config?.cliReady !== undefined;
   const signInPath = apiWorkspace ? '/api-account' : '/app';
   const publicPage = !['/app', '/account', '/api-account'].includes(location.pathname);
-  const fail = (error: unknown) => setNotice(error instanceof ApiError ? t(`Request failed (${error.status}). Check your input or sign in again.`, `요청 실패 (${error.status}). 입력을 확인하거나 다시 로그인하세요.`) : t('Request unavailable or invalid response. Please retry.', '요청 불가 또는 올바르지 않은 응답입니다. 다시 시도하세요.'));
-  const clear = () => { active.current?.abort(); listRequest.current?.abort(); connectionRequests.current.abort(); connectionRequests.current = new AbortController(); setBusy(false); setListState('loading'); setListError(null); setSession(undefined); setSessionState('anonymous'); setConnections([]); setChallenge(''); setMfaRecovery(false); setEnrollment(undefined); setCodes([]); setMode('login'); updateModeUrl('login'); setEpoch(v => v + 1); };
+  const consumerAuth = !publicPage && !apiWorkspace && !session && !challenge && !enrollment && codes.length === 0;
+  const resetRecovery = () => { recoveryDraft.current = emptyRecoveryDraft(); setRecoveryStep(1); setLostCode(false); setAuthFailure(false); };
+  const fail = (error: unknown) => {
+    if (consumerAuth && sessionState === 'anonymous') {
+      setAuthFailure(true);
+      if (mode === 'recover') { recoveryDraft.current = emptyRecoveryDraft(); setRecoveryStep(1); setEpoch(value => value + 1); }
+      setNotice(error instanceof ApiError && (error.status === 400 || error.status === 401 || error.status === 403)
+        ? mode === 'recover' ? t('Check your username or recovery code.', '사용자 이름 또는 복구 코드를 확인해 주세요.') : t('Check your username or password.', '사용자 이름 또는 비밀번호를 확인해 주세요.')
+        : t('Request unavailable or invalid response. Please retry.', '요청을 완료하지 못했어요. 다시 시도해 주세요.'));
+      return;
+    }
+    setNotice(error instanceof ApiError ? t(`Request failed (${error.status}). Check your input or sign in again.`, `요청 실패 (${error.status}). 입력을 확인하거나 다시 로그인하세요.`) : t('Request unavailable or invalid response. Please retry.', '요청 불가 또는 올바르지 않은 응답입니다. 다시 시도하세요.'));
+  };
+  const clear = () => { resetRecovery(); active.current?.abort(); listRequest.current?.abort(); connectionRequests.current.abort(); connectionRequests.current = new AbortController(); setBusy(false); setListState('loading'); setListError(null); setSession(undefined); setSessionState('anonymous'); setConnections([]); setChallenge(''); setMfaRecovery(false); setEnrollment(undefined); setCodes([]); setMode('login'); updateModeUrl('login'); setEpoch(v => v + 1); };
   const expireSession = () => { clear(); setLoading(false); focusAuth.current = true; setNotice(t('Session expired or no longer valid. Sign in again.', '세션이 만료되었거나 더 이상 유효하지 않습니다. 다시 로그인하세요.')); };
   const retryAccount = () => { setLoading(true); setSessionState('checking'); setNotice(''); setAccountAttempt(v => v + 1); };
   const selectMode = (value: AuthMode) => {
+    resetRecovery();
     setMode(value); updateModeUrl(value); setChallenge(''); setMfaRecovery(false); setNotice(''); setEpoch(v => v + 1); focusAuth.current = true;
   };
   useEffect(() => {
     if (focusAuth.current && authHeading.current) { authHeading.current.focus(); focusAuth.current = false; }
   }, [mode, challenge, epoch, logoutState]);
   useEffect(() => { setAuthErrors({}); }, [mode, challenge, epoch, language]);
+  useEffect(() => { if (authFailure && notice) authAlert.current?.focus(); }, [authFailure, notice, epoch]);
+  useEffect(() => { if (consumerAuth && mode === 'recover' && recoveryStep !== 1) authHeading.current?.focus(); }, [consumerAuth, mode, recoveryStep]);
   useEffect(() => { if (enrollment) enrollmentHeading.current?.focus(); }, [enrollment]);
   useEffect(() => {
     if (connectionRequests.current.signal.aborted) connectionRequests.current = new AbortController();
-    return () => { active.current?.abort(); listRequest.current?.abort(); connectionRequests.current.abort(); };
+    return () => { recoveryDraft.current = emptyRecoveryDraft(); active.current?.abort(); listRequest.current?.abort(); connectionRequests.current.abort(); };
   }, []);
   useEffect(() => {
     if (publicPage) return;
@@ -167,17 +201,41 @@ export function Account({ language, control }: { language: Language; control: Re
     if (busy || loading || logoutState !== 'idle' || sessionState !== 'anonymous' || (mode === 'register' && !canRegister)) return;
     const errors: Record<string, string> = {};
     const inputs = Array.from(form.elements).filter((element): element is HTMLInputElement => element instanceof HTMLInputElement);
+    if (consumerAuth && mode === 'recover' && recoveryStep === 1) {
+      // TODO(contract): early code verification is unconfirmed; presence only, no request.
+      if (!field(form, 'username').trim()) errors.username = t('Enter your username.', '사용자 이름을 입력해 주세요.');
+      if (!field(form, 'code').trim()) errors.code = t('Enter your recovery code.', '복구 코드를 입력해 주세요.');
+      setAuthErrors(errors); setAuthFailure(false); setNotice('');
+      if (Object.keys(errors).length) { inputs.find(input => errors[input.name])?.focus(); return; }
+      recoveryDraft.current = { ...recoveryDraft.current, username: field(form, 'username'), code: field(form, 'code') };
+      setRecoveryStep(2); return;
+    }
     for (const input of inputs) {
+      if (input.type === 'hidden') continue;
       if (input.required && (input.type === 'checkbox' ? !input.checked : !input.value)) errors[input.name] = input.type === 'checkbox' ? t('Confirm this choice to create an account.', '회원가입하려면 이 항목을 확인하세요.') : t('Enter this field.', '이 항목을 입력하세요.');
       else if ((input.minLength >= 0 && input.value.length < input.minLength) || (input.maxLength >= 0 && input.value.length > input.maxLength)) errors[input.name] = input.minLength === input.maxLength
         ? t(`Use exactly ${input.maxLength} characters.`, `정확히 ${input.maxLength}자로 입력하세요.`)
         : t(`Use ${input.minLength >= 0 ? `${input.minLength}–` : 'at most '}${input.maxLength} characters.`, `${input.minLength >= 0 ? `${input.minLength}–` : '최대 '}${input.maxLength}자로 입력하세요.`);
       else if (input.validity.patternMismatch) errors[input.name] = input.name === 'username' ? t('Start with a letter or digit. Use only letters, digits, dots, underscores or hyphens.', '영문·숫자로 시작하고 영문·숫자·점·밑줄·하이픈만 사용하세요.') : t('Enter a 6-digit authenticator code.', '6자리 숫자 인증 코드를 입력하세요.');
     }
+    if (consumerAuth && mode === 'login') {
+      if (!field(form, 'username').trim()) errors.username = t('Enter your username.', '사용자 이름을 입력해 주세요.');
+      if (!field(form, 'password')) errors.password = t('Enter your password.', '비밀번호를 입력해 주세요.');
+    }
     if (!challenge && mode !== 'login' && !errors.confirmPassword && field(form, 'password') !== field(form, 'confirmPassword')) errors.confirmPassword = t('Passwords do not match.', '비밀번호가 일치하지 않습니다.');
+    if (consumerAuth && mode === 'recover') {
+      if (errors.password) errors.password = t('Use 12–256 characters.', '12자 이상 256자 이하로 입력해 주세요.');
+      if (errors.confirmPassword) errors.confirmPassword = t('Passwords do not match. Enter the same password again.', '비밀번호가 서로 달라요. 같은 비밀번호를 다시 입력해 주세요.');
+    }
     setAuthErrors(errors);
-    if (Object.keys(errors).length > 0) { setNotice(t('Check the highlighted fields.', '표시된 입력 항목을 확인하세요.')); inputs.find(input => errors[input.name])?.focus(); return; }
+    if (Object.keys(errors).length > 0) { setAuthFailure(false); setNotice(consumerAuth ? '' : t('Check the highlighted fields.', '표시된 입력 항목을 확인하세요.')); inputs.find(input => errors[input.name])?.focus(); return; }
     const username = field(form, 'username'), password = field(form, 'password'), code = field(form, 'code'), consent = consentFields(form, config?.termsVersion); form.reset();
+    if (consumerAuth) {
+      setAuthFailure(false); recoveryDraft.current = emptyRecoveryDraft();
+      // A previous UI step can supply defaults; reset must still clear secrets
+      // immediately, just as the original form reset did before transport.
+      for (const input of inputs) { input.value = ''; input.defaultValue = ''; }
+    }
     void run(async signal => {
       if (challenge && mfaRecovery) {
         const result = await api('/auth/mfa/recover', 'POST', { challenge, recoveryCode: code }, isEnrollment, signal);
@@ -186,7 +244,7 @@ export function Account({ language, control }: { language: Language; control: Re
       }
       if (mode === 'recover' && !challenge) {
         await api('/auth/recover', 'POST', { username, password, recoveryCode: code }, isRecovery, signal);
-        if (!signal.aborted) { clear(); setBusy(false); setMode('login'); setNotice(t('Password reset. Sign in with your new password; recovery does not sign you in.', '비밀번호를 재설정했습니다. 새 비밀번호로 로그인하세요. 자동 로그인되지 않습니다.')); } return;
+        if (!signal.aborted) { clear(); setBusy(false); if (consumerAuth) { setMode('recover'); setRecoveryStep(3); } else setMode('login'); setNotice(t('Password reset. Sign in with your new password; recovery does not sign you in.', '비밀번호를 재설정했습니다. 새 비밀번호로 로그인하세요. 자동 로그인되지 않습니다.')); } return;
       }
       const result = await api(challenge ? '/auth/mfa' : `/auth/${mode}`, 'POST', challenge ? { challenge, code } : { username, password, ...(mode === 'register' ? consent : {}) }, isAuth, signal);
       if (signal.aborted) return;
@@ -195,6 +253,59 @@ export function Account({ language, control }: { language: Language; control: Re
     });
   };
   const canRegister = config?.enabled && config.legalReady && Boolean(config.termsVersion);
+  if (consumerAuth && !loading && logoutState === 'idle' && config?.enabled && sessionState === 'anonymous') {
+    const recovering = mode === 'recover';
+    const done = recovering && recoveryStep === 3;
+    const heading = <h1 className="t-title" id="account-auth-title" ref={authHeading} tabIndex={-1}>{mode === 'register'
+      ? <>{t('You can’t create', '아직 새 계정을')}<br />{t('a new account yet', '만들 수 없어요')}</>
+      : done ? t('Your password has been changed', '비밀번호를 바꿨어요')
+      : recovering ? recoveryStep === 1 ? <>{t('Use a recovery code', '복구 코드로')}<br />{t('to change your password', '비밀번호를 바꿀게요')}</> : <>{t('Create a', '새 비밀번호를')}<br />{t('new password', '만들어 주세요')}</>
+      : <>{t('Enter your username', '사용자 이름과 비밀번호를')}<br />{t('and password', '입력해 주세요')}</>}</h1>;
+    return <div className="v2 auth t-page">
+      <a className="skip-link" href="#main">{t('Skip to content', '본문으로 건너뛰기')}</a>
+      <header className="t-top">
+        {recovering && recoveryStep === 2 ? <button className="t-back" type="button" disabled={busy} aria-label={t('Previous step', '이전 단계로')} onClick={() => { setRecoveryStep(1); setAuthErrors({}); setNotice(''); setAuthFailure(false); focusAuth.current = true; setEpoch(value => value + 1); }}><BackIcon /></button>
+          : <a className="t-back" href={recovering ? signInPath : '/'} aria-label={recovering ? t('Back to sign in', '로그인으로 돌아가기') : t('Back to introduction', '소개 페이지로 돌아가기')}><BackIcon /></a>}
+        <a className="brand t-brand" href="/"><svg width="24" height="24" viewBox="0 0 28 28" aria-hidden="true"><rect x="1" y="1" width="26" height="26" rx="7" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M9 9.5v9M19 9.5v9M9 14h10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>Allowmark</a>
+        <div className="auth-language">{control}</div>
+      </header>
+      <main className="t-main" id="main" tabIndex={-1}>
+        {mode === 'register' ? <section className="t-col registration-closed" aria-labelledby="account-auth-title">
+          <div className="t-icon" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 34 34"><path d="M10 4h14M10 30h14M11 4c0 6 6 8 6 13s-6 7-6 13M23 4c0 6-6 8-6 13s6 7 6 13M13.5 27.5h7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+          {heading}<p className="t-sub">{t('Only existing accounts can sign in right now.', '지금은 이미 만든 계정으로만 로그인할 수 있어요.')}</p>
+          <div className="t-cta"><a className="t-btn t-btn-primary" href={signInPath}>{t('Sign in to an existing account', '기존 계정으로 로그인')}</a><a className="t-btn t-btn-ghost" href="/#demo">{t('View usage example', '사용량 예시 보기')}</a></div>
+        </section> : done ? <section className="t-col" aria-labelledby="account-auth-title">
+          <div className="t-icon ok" aria-hidden="true"><svg width="34" height="34" viewBox="0 0 34 34"><path d="M9 17.5l5.5 5.5L25 12" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg></div>
+          {heading}<p className="t-sub">{t('You aren’t signed in automatically. Sign in with your new password.', '자동으로 로그인되지 않아요. 새 비밀번호로 로그인해 주세요.')}</p>
+          <div className="t-cta"><a className="t-btn t-btn-primary" href={signInPath}>{t('Sign in with your new password', '새 비밀번호로 로그인')}</a></div>
+        </section> : <form className="t-col" id="account-auth-form" key={`${epoch}-${mode}-${recoveryStep}`} noValidate onSubmit={auth} aria-busy={busy} aria-labelledby="account-auth-title" onInput={event => {
+          const input = event.target; if (!(input instanceof HTMLInputElement)) return;
+          if (recovering && recoveryStep === 2 && (input.name === 'password' || input.name === 'confirmPassword')) recoveryDraft.current[input.name] = input.value;
+          setAuthErrors(previous => { const next = { ...previous }; delete next[input.name]; if (input.name === 'password') delete next.confirmPassword; return next; });
+        }}>
+          {recovering && <div className="t-progress" role="progressbar" aria-label={t('Password reset progress', '비밀번호 재설정 진행')} aria-valuemin={1} aria-valuemax={2} aria-valuenow={recoveryStep} aria-valuetext={t(`Step ${recoveryStep} of 2`, `2단계 중 ${recoveryStep}단계`)}><span style={{ width: `${recoveryStep * 50}%` }} /></div>}
+          {heading}
+          {recovering && <p className="t-sub">{recoveryStep === 1 ? t('You’ll need the recovery code you saved when you signed up.', '가입할 때 받아 보관한 복구 코드가 필요해요.') : t('Use 12–256 characters and a password you don’t use elsewhere.', '12–256자, 다른 곳에서 쓰지 않는 비밀번호로 만들어 주세요.')}</p>}
+          <div className="t-fields">
+            {!recovering || recoveryStep === 1 ? <>
+              <AuthInput name="username" label={t('Username', '사용자 이름')} autoComplete="username" defaultValue={recoveryDraft.current.username} maxLength={recovering ? undefined : 256} error={authErrors.username} busy={busy} t={t} />
+              {recovering ? <AuthInput name="code" label={t('Password recovery code', '복구 코드')} autoComplete="off" defaultValue={recoveryDraft.current.code} hint={t('You can paste it.', '붙여넣어도 돼요.')} error={authErrors.code} busy={busy} t={t} /> : <AuthInput name="password" label={t('Password', '비밀번호')} password autoComplete="current-password" maxLength={1024} error={authErrors.password} busy={busy} t={t} />}
+            </> : <>
+              <input type="hidden" name="username" value={recoveryDraft.current.username} /><input type="hidden" name="code" value={recoveryDraft.current.code} />
+              <AuthInput name="password" label={t('New password', '새 비밀번호')} password autoComplete="new-password" defaultValue={recoveryDraft.current.password} minLength={12} maxLength={256} error={authErrors.password} busy={busy} t={t} />
+              <AuthInput name="confirmPassword" label={t('Confirm password', '새 비밀번호 확인')} password autoComplete="new-password" defaultValue={recoveryDraft.current.confirmPassword} minLength={12} maxLength={256} error={authErrors.confirmPassword} busy={busy} t={t} />
+            </>}
+          </div>
+          {recovering && recoveryStep === 1 && <p className="t-note">{t('You can’t reset your password by email.', '이메일로는 재설정할 수 없어요.')}</p>}
+          <div className="t-cta">
+            <p id="account-status" className={authFailure && notice ? 't-alert' : 'auth-status'} role={authFailure ? 'alert' : 'status'} ref={authAlert} tabIndex={-1}>{notice}</p>
+            <button className="t-btn t-btn-primary" type="submit" disabled={busy}>{busy ? recovering ? t('Changing password…', '비밀번호를 바꾸는 중…') : t('Signing in…', '로그인하는 중…') : recovering ? recoveryStep === 1 ? t('Next', '다음') : t('Change password', '비밀번호 변경') : t('Sign in', '로그인')}</button>
+            {recovering ? recoveryStep === 1 && <><div className="t-links"><a href="#lost" aria-expanded={lostCode} aria-controls="rc-lost" onClick={event => { event.preventDefault(); setLostCode(value => !value); }}>{t('I lost my recovery code', '복구 코드를 잃어버렸어요')}</a></div>{lostCode && <p className="t-note" id="rc-lost">{t('Without a recovery code, check ', '복구 코드가 없다면 ')}<a href="/support">{t('support guidance', '문의 안내')}</a>{t('. Don’t include passwords or recovery codes when contacting support.', '를 확인해 주세요. 문의할 때 비밀번호나 복구 코드는 적지 마세요.')}</p>}</> : <nav className="t-links" aria-label={t('Account access', '계정 이용 방법')}><a href={`${signInPath}?mode=recover`}>{t('Reset password', '비밀번호 재설정')}</a><i aria-hidden="true" /><a href={`${signInPath}?mode=register`}>{t('Signup information', '가입 안내')}</a></nav>}
+          </div>
+        </form>}
+      </main>
+    </div>;
+  }
   return <div className="web-account account-page"><a className="skip-link" href="#main">{t('Skip to content', '본문으로 건너뛰기')}</a>
     <SiteHeader language={language} control={control} authenticated={Boolean(session) && codes.length === 0} billingAvailable={apiWorkspace && !session?.consentRequired} />
     <main id="main" className={`account-content${publicPage ? ' account-public' : session ? ' account-signed-in' : ' account-anonymous'}`} tabIndex={-1}>
