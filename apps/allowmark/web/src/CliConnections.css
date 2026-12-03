@@ -1,0 +1,32 @@
+/* Reuse the account screen's quiet, task-first settings hierarchy. */
+.account-page .cli-connections { border-top: 1px solid var(--line); margin-top: 1.75rem; scroll-margin-top: 1rem; }
+.account-page .cli-connections > summary { padding: 1.125rem 0; font-weight: 600; }
+.account-page .cli-content { padding: .5rem 0 1.5rem; min-width: 0; }
+.account-page .cli-content p { max-width: 72ch; font-size: .875rem; color: var(--muted); }
+.account-page .cli-content a { text-underline-offset: .2em; }
+.account-page .cli-content .actions a, .account-page .cli-downloads a { display: inline-flex; min-height: 44px; align-items: center; }
+.account-page .cli-list { padding: 0; list-style: none; margin: 1.5rem 0; }
+.account-page .cli-list > li { padding: 1.25rem 0; border-top: 1px solid var(--line); }
+.account-page .cli-row-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem 1.5rem; }
+.account-page .cli-row-heading h3 { margin: 0; }
+.account-page .cli-row-heading > span { font-size: .8125rem; color: var(--muted); }
+.account-page .cli-list dl { display: flex; flex-wrap: wrap; gap: .75rem 2rem; font-size: .875rem; }
+.account-page .cli-list dl > div { min-width: 0; }
+.account-page .cli-remove { border-left: 2px solid var(--warning); padding-left: 1rem; margin-top: 1rem; }
+.account-page .cli-pairing { padding: 1.25rem; margin: 1.5rem 0; border: 1px solid var(--control-line); border-radius: 12px; background: var(--surface); }
+.account-page .cli-pairing h3 { margin: 0; }
+.account-page .cli-pairing-code { display: block; font-size: 1.125rem; word-break: break-all; margin: 1rem 0; }
+.account-page .cli-content .cli-notice { padding: .875rem 1rem; border-left: 3px solid var(--warning); color: var(--ink); background: var(--surface); }
+.account-page .cli-create { max-width: 38rem; border-top: 1px solid var(--line); padding-top: 1.5rem; }
+.account-page .cli-create legend { font-size: 1.0625rem; font-weight: 600; }
+.account-page .cli-create button { margin-top: .75rem; }
+.account-page .cli-instructions { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.account-page .cli-downloads { display: flex; flex-wrap: wrap; gap: 0 1.5rem; }
+.account-page .cli-instructions ol { padding-left: 1.5rem; }
+.account-page .cli-instructions li { margin: 1.25rem 0; padding-left: .25rem; }
+.account-page .cli-instructions code { display: block; white-space: normal; overflow-wrap: anywhere; font-size: .875rem; line-height: 1.7; }
+@media (max-width: 640px) {
+  .account-page .cli-create button { width: 100%; }
+  .account-page .cli-pairing { padding: 1rem; }
+  .account-page .cli-remove .actions { display: grid; }
+}
