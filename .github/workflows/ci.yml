@@ -15,7 +15,7 @@ concurrency:
 jobs:
   bridge:
     name: Node 22 bridge, React browser and imported skill tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,7 +25,13 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts
-      - run: npx playwright install --with-deps chromium
+      - name: Install Chromium and OS dependencies via Ubuntu archive
+        shell: bash
+        run: |
+          # Avoid the Azure mirror that exhausted the browser-install budget.
+          grep -Fq 'mirror+file:/etc/apt/apt-mirrors.txt' /etc/apt/sources.list.d/ubuntu.sources
+          printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' | sudo tee /etc/apt/apt-mirrors.txt
+          npx playwright install --with-deps chromium
       - run: npm test -- --project=chromium
       - run: python3 .agents/skills/checking-codexbar-usage/scripts/test_codexbar.py
   webkit:
@@ -82,20 +88,12 @@ jobs:
           # Disabling signing makes the real generation-fenced cache inaccessible.
           # No Apple account, signing certificate, or provisioning profile is used.
           xcodebuild -project QuotaDock.xcodeproj -scheme QuotaDock -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath DerivedData -resultBundlePath NativeTests.xcresult -parallel-testing-enabled NO test CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
-      - name: Test isolated UI preview without production capabilities
-        working-directory: apple
-        run: |
-          xcodegen generate --spec project-preview.yml
-          xcodebuild -project QuotaDockPreview.xcodeproj -scheme QuotaDockPreview -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -derivedDataPath DerivedData/Preview -resultBundlePath PreviewTests.xcresult -parallel-testing-enabled NO test CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
       - name: Export native interaction screenshots
         if: always()
         working-directory: apple
         run: |
           if [ -d NativeTests.xcresult ]; then
             xcrun xcresulttool export attachments --path NativeTests.xcresult --output-path NativeAttachments
-          fi
-          if [ -d PreviewTests.xcresult ]; then
-            xcrun xcresulttool export attachments --path PreviewTests.xcresult --output-path PreviewAttachments
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
@@ -104,8 +102,6 @@ jobs:
           path: |
             apple/NativeAttachments
             apple/NativeTests.xcresult
-            apple/PreviewAttachments
-            apple/PreviewTests.xcresult
           retention-days: 7
       - name: Build Watch app and complications
         working-directory: apple
@@ -153,4 +149,36 @@ jobs:
         with:
           name: native-demo
           path: apple/native-*.png
+          retention-days: 7
+  apple-preview:
+    name: Isolated iPhone preview UI tests
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: brew install xcodegen
+      - name: Test isolated UI preview without production capabilities
+        working-directory: apple
+        shell: bash
+        run: |
+          set -euo pipefail
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for k,v in d["devices"].items() if "iOS" in k for x in v if "iPhone" in x["name"]))')
+          xcodegen generate --spec project-preview.yml
+          xcodebuild -project QuotaDockPreview.xcodeproj -scheme QuotaDockPreview -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath DerivedData/Preview -resultBundlePath PreviewTests.xcresult -parallel-testing-enabled NO test CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
+      - name: Export preview interaction screenshots
+        if: always()
+        working-directory: apple
+        run: |
+          if [ -d PreviewTests.xcresult ]; then
+            xcrun xcresulttool export attachments --path PreviewTests.xcresult --output-path PreviewAttachments
+          fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: native-preview-test-results
+          path: |
+            apple/PreviewAttachments
+            apple/PreviewTests.xcresult
           retention-days: 7
