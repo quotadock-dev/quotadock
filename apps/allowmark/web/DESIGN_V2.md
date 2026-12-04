@@ -24,20 +24,31 @@ deployment or public registration opening is part of this change.
 - `/api-account`, public notices, administration and signed-in screens keep
   their existing UI and contracts. V2 styling is scoped to `.v2`.
 
-## Contract TODOs — not product promises
+## Contract decisions and tracked follow-ups
 
-- TODO: Confirm username length, allowed characters and case sensitivity.
-- TODO: Confirm whether future signup automatically signs in.
-- TODO: Confirm exact consent copy and required/optional separation.
-- TODO: Confirm recovery-code format, count, redisplay and single-use policy.
-- TODO: Confirm existing-session and recovery-code handling after reset.
-- TODO: Confirm rate-limit/lockout messaging; do not invent retry guarantees.
-- TODO: Confirm whether recovery step one verifies remotely. For now it checks
-  presence only, never claims that the code is valid, and preserves the existing
-  final `POST /v2/web/auth/recover` request.
+Stage 1 preserves existing behavior for original TODOs 1, 4, 5 and 7. These are
+documentation decisions, not authentication changes or new runtime acceptance.
+Original identifiers remain below so all seven handoff questions stay traceable.
 
-Existing backend behavior remains the implementation contract until those
-decisions are approved. Supplied prices/capacities are proposals, not available
+| Original TODO | Disposition | Current contract or remaining decision |
+| --- | --- | --- |
+| 1 — Username rules | Resolved by preservation | The server checks 3–32 input characters, lowercases the name, then requires the ASCII pattern `[a-z0-9][a-z0-9_.-]{2,31}`. The first character is a letter or digit; dots, underscores and hyphens are allowed afterward. Canonical names are lowercase; ASCII case variants do not create distinct accounts. |
+| 2 — Session after future signup | Deferred to [#12](https://github.com/quotadock-dev/quotadock/issues/12) | Decide the future consumer signup session and recovery-code acknowledgement flow before opening it. The preserved backend registration API currently issues a session and recovery codes; V2 consumer signup remains closed. |
+| 3 — Consent copy and required/optional choices | Deferred to [#12](https://github.com/quotadock-dev/quotadock/issues/12) | Confirm effective legal text and required/optional choices before consumer signup opens. Existing Terms, age 19+, manual-report storage and processing checks remain required. They do not grant automatic collection or provider-key custody permission. |
+| 4 — Password recovery codes | Resolved by preservation | Generate ten 32-character URL-safe codes. Plaintext is displayed once, only hashes are stored, and each code is single-use. Regeneration invalidates all previous password recovery codes and displays a new set. Password and MFA recovery codes are separate grants. |
+| 5 — Reset aftermath | Resolved by preservation | A successful password reset consumes only the submitted password recovery code; other unused password recovery codes remain. It changes the password/credential generation and revokes existing sessions, CLI upload connections and collector credentials through the existing security revocation path. It clears browser cookies and does not sign in automatically or bypass MFA. Reconnecting affected clients requires fresh authorization. |
+| 6 — Rate-limit/lockout messaging | Deferred to [#13](https://github.com/quotadock-dev/quotadock/issues/13) | Existing budgets and HTTP 429 remain. V2 currently displays a generic request-failure message. Improve the distinction without exposing account existence or inventing a lockout duration or guaranteed retry time. |
+| 7 — Recovery step-one verification | Resolved by preservation | Step one checks username/code presence locally, not code validity. Only final submission performs the existing `POST /v2/web/auth/recover` request. Completion requires a validated success response. No early-verification endpoint or success claim is added. |
+
+Source of truth: server [`username`, registration, recovery and regeneration](../server/python/quotadock/web.py),
+[`Security.revoke`](../server/python/quotadock/security.py), and the consumer
+[`Account`](src/Account.tsx) forms and recovery-code display. The closed consumer
+screen is not a server-wide signup gate: the existing `/api-account` presentation
+and backend readiness checks are unchanged. Review every entry point before any
+future registration opening.
+
+The unresolved items above are tracked work, not promises of enabled signup or
+approved legal policy. Supplied prices/capacities are proposals, not available
 paid subscriptions. Provider branding remains subject to brand-guideline review.
 
 ## Validation
@@ -48,6 +59,14 @@ and must point only to the disposable HTTPS/PostgreSQL fixture, never production
 They exercise real authentication/storage, MFA, reset, cancellation and tenant
 boundaries; provider transport uses synthetic fixtures, not real accounts.
 Screenshot inspection is required in addition to assertions for visual fidelity.
+
+The root workflow does not run this hosted application's checks. Public hosted
+CI and a reproducible disposable HTTPS/PostgreSQL harness are tracked in
+[#14](https://github.com/quotadock-dev/quotadock/issues/14); neither is implemented
+by this documentation change. See [the application README](../README.md) for
+current public commands, browser prerequisites and explicit coverage boundaries.
+Physical Apple-device and distribution acceptance remains in
+[#3](https://github.com/quotadock-dev/quotadock/issues/3).
 
 This document describes scope and checks, not a claim that a particular run
 passed. Consult the branch's verification evidence for actual run results.
