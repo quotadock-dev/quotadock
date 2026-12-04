@@ -1,0 +1,1 @@
+"""QuotaDock PostgreSQL application."""
